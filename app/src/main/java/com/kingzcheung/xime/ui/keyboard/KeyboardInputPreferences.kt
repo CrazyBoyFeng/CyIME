@@ -68,7 +68,7 @@ internal fun normalizeCandidateDragPercent(value: Float): Float =
 
 /** 手写公式上屏时两边加的 LaTeX 标记。 */
 enum class FormulaDelimiter(val label: String, val open: String, val close: String) {
-    NONE("不加", "", ""), DOLLAR("\\$…\\$", "\\$", "\\$"), DISPLAY("\\\\[ … \\\\]", "\\\\[", "\\\\]");
+    NONE("不加", "", ""), DOLLAR("\$…\$", "\$", "\$"), DISPLAY("\\[ … \\]", "\\[", "\\]");
     fun wrap(latex: String): String = open + latex + close
 }
 
