@@ -8,7 +8,7 @@ import org.mockito.kotlin.*
 class EnglishLiteralInputTest {
     private val sentenceField = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
-    /** 自动大写就大写，不看输入框有没有声明 CAP_SENTENCES（微信、QQ 不声明）；只有非文字框和网址、邮箱、密码框不大写。
+    /** 自动大写就大写，不看输入框有没有声明 CAP_SENTENCES；只有非文字框和网址、邮箱、密码框不大写。
      *  这里用旧布尔键设置：旧版升级过来没存过新键时，true 迁移成自动大写，行为不变。 */
     @Test fun followsTheSettingInTextFieldsWithoutSentenceFlagButNotInUrlEmailPassword() {
         val app = mock<android.content.Context>()
