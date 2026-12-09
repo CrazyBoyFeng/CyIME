@@ -96,7 +96,7 @@ internal const val ENGLISH_SENTENCE_CAPS = "english_sentence_caps"
 
 /**
  * 「首字母大写」的三个选项（12-09 三选一）：
- * - [ALWAYS] 自动大写：不看输入框声明，文字框就大写（旧版开关打开时的行为，微信、QQ 这类不声明 CAP_SENTENCES 的框也大写）。
+ * - [ALWAYS] 自动大写：不看输入框声明，文字框就大写（旧版开关打开时的行为）。
  * - [FOLLOW_FIELD] 跟随输入框设定：只在输入框自己声明了句首大写（TYPE_TEXT_FLAG_CAP_SENTENCES）的框里大写，
  *   恢复 12-04 之前的老规则；没声明的框连开头符号回退也不做。
  * - [NEVER] 不自动大写：关（旧版开关关闭时的行为，也是旧版默认值，新版默认不变）。
@@ -138,7 +138,7 @@ internal fun sentenceCapsField(inputType: Int): Boolean {
 
 internal fun englishSentenceStart(context: Context, connection: InputConnection?, inputType: Int, wordStart: Boolean = false): Boolean {
     if (!sentenceCapsField(inputType)) return false
-    // 「自动大写」只跟设置走（12-04 他）：微信、QQ 这类输入框不声明 CAP_SENTENCES，开着也照样大写；
+    // 「自动大写」只跟设置走（12-04 他）：不看输入框有没有声明 CAP_SENTENCES，开着都照样大写；
     // 「跟随输入框设定」回到老规则：输入框自己声明了句首大写才大写，没声明的连开头符号回退也不做。
     when (englishSentenceCapsMode(context)) {
         SentenceCapsMode.NEVER -> return false
