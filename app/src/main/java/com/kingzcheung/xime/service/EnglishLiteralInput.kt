@@ -101,7 +101,7 @@ internal const val ENGLISH_SENTENCE_CAPS = "english_sentence_caps"
  *   恢复 12-04 之前的老规则；没声明的框连开头符号回退也不做。
  * - [NEVER] 不自动大写：关（旧版开关关闭时的行为，也是旧版默认值，新版默认不变）。
  */
-internal enum class SentenceCapsMode(val prefValue: String, val label: String) {
+enum class SentenceCapsMode(val prefValue: String, val label: String) {
     ALWAYS("on", "自动大写"),
     FOLLOW_FIELD("follow", "跟随输入框设定"),
     NEVER("off", "不自动大写");
