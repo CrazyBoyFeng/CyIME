@@ -539,7 +539,7 @@ internal fun FuzzyPinyinSection() {
     var enabled by remember { mutableStateOf(SpellingPatches.fuzzy(context)) }
     var doublePinyin by remember { mutableStateOf(SpellingPatches.fuzzyDoublePinyin(context)) }
     var t9Digits by remember { mutableStateOf(SpellingPatches.fuzzyT9Digits(context)) }
-    // 现在打的是双拼而开关关着：下面各组对双拼不起作用（10-31 反馈小鹤 bkgr 出不来宾馆）。
+    // 现在打的是双拼而开关关着：下面各组对双拼不起作用（10-31 反馈小鶴 bkgr 出不来宾馆）。
     val usingDoublePinyin = remember { runCatching { SpellingPatches.usingDoublePinyin(context) }.getOrDefault(false) }
     // 「模糊音也用于双拼」默认开；11-01 起只给关掉过它的人显示，好让他们开回来（用户 11-01 批准）。
     val showDoublePinyinSwitch = remember { !doublePinyin }
@@ -622,11 +622,11 @@ private fun EnglishSentenceCapsSettings(
                     Text(mode.label, style = MaterialTheme.typography.titleSmall)
                     Text(when (mode) {
                         com.kingzcheung.xime.service.SentenceCapsMode.ALWAYS ->
-                            "不看输入框声明，句首就大写（旧开关打开的行为）"
+                            "不看输入框声明，句首就大写"
                         com.kingzcheung.xime.service.SentenceCapsMode.FOLLOW_FIELD ->
-                            "只在应用自己声明了句首大写的输入框里生效（微信、QQ 这类没声明的就不大写）"
+                            "只在应用自己声明了句首大写的输入框里生效"
                         com.kingzcheung.xime.service.SentenceCapsMode.NEVER ->
-                            "从不自动大写（旧开关关闭、也是旧默认的行为）"
+                            "从不自动大写"
                     }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
