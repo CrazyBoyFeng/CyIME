@@ -158,7 +158,7 @@ internal fun englishSentenceStart(context: Context, connection: InputConnection?
 }
 
 /** 句首可以先打的开头符号：西班牙语 ¿ ¡，法、俄语 « ‹，德语 „，英文 “ ‘。系统只跳过 " ' ( [ {，跳不过这些。 */
-private const val SENTENCE_OPENERS = "¿¡«‹„“‘\"'([{" 
+private const val SENTENCE_OPENERS = "¿¡«‹„“‘\"'([{"
 private const val SENTENCE_CLOSERS = "\"')]}»›”’"
 private const val OPENER_CONTEXT = 32
 
