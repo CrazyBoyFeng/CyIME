@@ -31,7 +31,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
                     .build()
             }
             .diskCache {
-                DiskCache.Builder(this)
+                DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_cache"))
                     .maxSizeBytes(32L * 1024 * 1024)
                     .build()
