@@ -31,7 +31,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
                     .build()
             }
             .diskCache {
-                DiskCache.Builder()
+                DiskCache.Builder(this)
                     .directory(cacheDir.resolve("coil_cache"))
                     .maxSizeBytes(32L * 1024 * 1024)
                     .build()
@@ -47,6 +47,8 @@ class XimeApplication : Application(), ImageLoaderFactory {
     
     override fun onCreate() {
         super.onCreate()
+        // #648 输入框建议的语言（imeHintLocales）解析要读语言偏好，先把应用环境记下（EditorHintLocales.attach）。
+        com.kingzcheung.xime.service.EditorHintLocales.attach(this)
 
         FileLogger.fileHeader = com.kingzcheung.xime.platform.AndroidPlatform.diagnosticHeader(
             "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
