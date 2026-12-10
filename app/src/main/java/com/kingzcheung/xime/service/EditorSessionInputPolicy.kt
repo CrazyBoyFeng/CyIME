@@ -143,8 +143,9 @@ internal class EditorSessionInputPolicy {
 
     fun begin(info: EditorInfo?, restarting: Boolean, currentAscii: Boolean, currentSchema: String,
         addressEnglish: Boolean = true,
-        // #648 应用建议的语言（imeHintLocales）：进输入框时解析；测试和注入可显式传。
-        hint: EditorHintLocales.Hint? = EditorHintLocales.resolve(info)): EditorSessionPresentation {
+        // #648 应用建议的语言（imeHintLocales）：服务在 onStartInput 里解析好传进来（XimeInputMethodService），
+        // 不在参数默认值里隐式解析，也不用全局注册的上下文。
+        hint: EditorHintLocales.Hint? = null): EditorSessionPresentation {
         val identity = info?.let { Triple(it.packageName, it.fieldId, it.inputType) }
         val next = EditorFieldPolicy.from(info)
         // Browsers can restart a named navigation bar as a new connection and change

@@ -16,25 +16,21 @@ import java.util.Locale
  * 只在这个框里生效（[EditorSessionInputPolicy] 的字段域），离开后回到进框前的语言。
  */
 internal object EditorHintLocales {
-    /** [com.kingzcheung.xime.XimeApplication.onCreate] 记下的应用环境：进输入框时读语言偏好用，进程起来就有。 */
-    @Volatile private var appContext: Context? = null
-
-    fun attach(context: Context) { appContext = context.applicationContext }
 
     /** [schemaId] 为空表示建议英文（英文直接输入，不换 Rime 方案）；否则是给该语言选过的方案。 */
     internal data class Hint(val language: InputLanguage, val schemaId: String?)
 
     /**
-     * [EditorSessionInputPolicy.begin] 进输入框时调用（主线程）。没有建议的框在这里就返回 null，不读偏好。
+     * [XimeInputMethodService.onStartInput] 进输入框时调用（主线程；没建议的框在这里就返回 null，不读偏好），
+     * 结果传给 [EditorSessionInputPolicy.begin]，不再经全局注册取上下文。
      * 该语言选过的方案先带上；带不上的（没选过、或冷启动方案表未就绪）由 [EditorInputPreparation]
      * 在引擎就绪后补齐具体方案，选不到就沿用当前语言。选过的方案后来被关掉时由
      * [advisedSchemaOverride] 在引擎就绪后拦下重挑。
      */
-    fun resolve(info: EditorInfo?): Hint? {
+    fun resolve(info: EditorInfo?, context: Context): Hint? {
         val list = info?.hintLocales ?: return null
         if (list.size() == 0) return null
         if (!applies(info)) return null
-        val context = appContext ?: return null
         val language = firstLanguage(List(list.size()) { i -> list.get(i) },
             LanguagePreferences.enabled(context)) ?: return null
         if (language == InputLanguage.ENGLISH) return Hint(language, null)
