@@ -539,7 +539,7 @@ internal fun FuzzyPinyinSection() {
     var enabled by remember { mutableStateOf(SpellingPatches.fuzzy(context)) }
     var doublePinyin by remember { mutableStateOf(SpellingPatches.fuzzyDoublePinyin(context)) }
     var t9Digits by remember { mutableStateOf(SpellingPatches.fuzzyT9Digits(context)) }
-    // 现在打的是双拼而开关关着：下面各组对双拼不起作用（10-31 反馈小鶴 bkgr 出不来宾馆）。
+    // 现在打的是双拼而开关关着：下面各组对双拼不起作用（10-31 反馈小鹤 bkgr 出不来宾馆）。
     val usingDoublePinyin = remember { runCatching { SpellingPatches.usingDoublePinyin(context) }.getOrDefault(false) }
     // 「模糊音也用于双拼」默认开；11-01 起只给关掉过它的人显示，好让他们开回来（用户 11-01 批准）。
     val showDoublePinyinSwitch = remember { !doublePinyin }
