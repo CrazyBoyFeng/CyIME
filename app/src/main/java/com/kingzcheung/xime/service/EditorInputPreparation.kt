@@ -33,8 +33,10 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
             val selectable = selectableWithStored(stored, available, { SchemaManager.getEnabledSchemas(service) },
                 ::isHandwritingSchema) { SchemaManager.isSchemaCompiled(service, it) }
             val policy = service.editorInputPolicy
-            // #648 建议的语言：进框时方案表还没读好（冷启动）只有语言时，在这里补齐具体方案。
-            var target = policy.schemaOverride ?: hintSchema(policy.hint, available)
+            // #648 建议的语言：进框带上的方案可能已被关掉（语言还开着、方案关了），不在引擎里就不当数重挑，
+            // 免得引擎拒绝后整个准备停摆；冷启动方案表还没读好、只有语言时也在下面补齐具体方案。
+            var target = EditorHintLocales.advisedSchemaOverride(policy.schemaOverride, policy.hint, available)
+                ?: hintSchema(policy.hint, available)
                 ?: LanguagePreferences.nativeSchema(stored, selectable, LanguagePreferences.enabled(service))
             if (policy.directInput && isHandwritingSchema(target)) {
                 target = engine.getCurrentSchema().takeIf { it in available } ?: available.firstOrNull() ?: return@postRimeJob
@@ -114,6 +116,7 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
     /**
      * #648 建议语言的方案：进框时方案表已读好就在 [EditorHintLocales.resolve] 里带上（schemaOverride）；
      * 冷启动方案表还是空的、只有语言时在这里解析，选法和语言键一样：该语言选过的方案优先，再引擎里有的。
+     * 选过的方案被关掉时由 [EditorHintLocales.advisedSchemaOverride] 拦下，这里重新选。
      */
     private fun hintSchema(hint: EditorHintLocales.Hint?, available: List<String>): String? {
         val language = hint?.language ?: return null

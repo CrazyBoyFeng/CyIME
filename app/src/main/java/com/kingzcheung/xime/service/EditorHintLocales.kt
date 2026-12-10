@@ -27,7 +27,8 @@ internal object EditorHintLocales {
     /**
      * [EditorSessionInputPolicy.begin] 进输入框时调用（主线程）。没有建议的框在这里就返回 null，不读偏好。
      * 该语言选过的方案先带上；带不上的（没选过、或冷启动方案表未就绪）由 [EditorInputPreparation]
-     * 在引擎就绪后补齐具体方案，选不到就沿用当前语言。
+     * 在引擎就绪后补齐具体方案，选不到就沿用当前语言。选过的方案后来被关掉时由
+     * [advisedSchemaOverride] 在引擎就绪后拦下重挑。
      */
     fun resolve(info: EditorInfo?): Hint? {
         val list = info?.hintLocales ?: return null
@@ -41,6 +42,14 @@ internal object EditorHintLocales {
             ?: InputModes.rememberedModes(context)[language]
         return Hint(language, selected?.takeIf { InputLanguage.forSchema(it) == language })
     }
+
+    /**
+     * 进框带上的方案（[Hint.schemaId]，取自「该语言选过的方案」，可能后来被关掉、语言还开着）：
+     * 只有还在引擎里才当数；用户在这个框里自己换的方案（[override] 不是建议带的那只，来自现行菜单）
+     * 照旧信。返回 null 时 [EditorInputPreparation] 对该语言重新挑一个可用的，别让引擎拒绝后整个准备停摆。
+     */
+    internal fun advisedSchemaOverride(override: String?, hint: Hint?, available: List<String>): String? =
+        override?.takeIf { schema -> hint?.schemaId != schema || schema in available }
 
     /** 建议只对普通文本框生效：密码、数字、网址这些框的用途自己定，不给应用改语言。 */
     internal fun applies(info: EditorInfo?): Boolean =

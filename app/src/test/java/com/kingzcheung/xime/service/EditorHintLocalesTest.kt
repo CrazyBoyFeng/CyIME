@@ -50,4 +50,23 @@ class EditorHintLocalesTest {
             assertFalse(EditorHintLocales.applies(text(type)))
         }
     }
+
+    /** 评审跟进：进框带上的方案（取自「该语言选过的」）可能已被关掉、语言还开着：不在引擎里就不当数。 */
+    @Test fun advisedSchemaIsKeptOnlyWhileTheEngineStillHasIt() {
+        val japanese = EditorHintLocales.Hint(InputLanguage.JAPANESE, "japanese")
+        // 带的方案还在引擎里：照带。
+        assertEquals("japanese", EditorHintLocales.advisedSchemaOverride("japanese", japanese, listOf("japanese", "rime_ice")))
+        // 带的方案被关了（引擎里没有）：不当数，交给 hintSchema 对该语言重挑。
+        assertNull(EditorHintLocales.advisedSchemaOverride("japanese", japanese, listOf("rime_ice")))
+        // 用户在框里自己换的（不是建议带的那只，来自现行菜单）：照旧信。
+        assertEquals("korean", EditorHintLocales.advisedSchemaOverride("korean", japanese, listOf("rime_ice")))
+        // 没建议的会话（密码框等字段域）照旧全信；冷启动只有语言（带的方案为空）时不越位。
+        assertEquals("rime_ice", EditorHintLocales.advisedSchemaOverride("rime_ice", null, listOf("rime_ice")))
+        assertEquals("rime_ice", EditorHintLocales.advisedSchemaOverride("rime_ice", null, emptyList()))
+        assertNull(EditorHintLocales.advisedSchemaOverride(null, japanese, listOf("rime_ice")))
+        assertNull(EditorHintLocales.advisedSchemaOverride(null, null, emptyList()))
+        // 冷启动只有语言时：建议没带方案，用户也没换过，引擎里有什么另由 hintSchema 挑。
+        assertNull(EditorHintLocales.advisedSchemaOverride(null,
+            EditorHintLocales.Hint(InputLanguage.JAPANESE, null), listOf("rime_ice")))
+    }
 }
