@@ -39,17 +39,15 @@ class DeletionTargetTest {
         assertEquals(DeletionTarget.CANDIDATES, deletionTarget(false, false, false, false, false, true))
         assertEquals(DeletionTarget.CANDIDATES, deletionTarget(false, false, false, false, true, false))
     }
-    /** 「退格直接删字」：候选栏挡着的那一下退格改成删字，粘贴建议条挡着也不再先耗一下（#929）；关着、打字中都不变。 */
+    /** 「退格直接删字」：候选栏挡着的那一下退格改成删字，剪贴板建议条挡着也一样（#929）；关着、打字中都不变。 */
     @Test fun deleteSkipsAssociationIncludingClipboardStrip() {
         val association = deletionTarget(false, false, false, false, true, false)
         val inFlight = deletionTarget(false, false, false, false, false, true)
-        assertEquals(DeletionTarget.CANDIDATES, association.skippingAssociation(enabled = false, clipboardShown = true))
-        // 建议条挡着（clipboardShown = true）也一样直接删字：不再先耗一下只收条（#929）。
-        assertEquals(DeletionTarget.DOCUMENT, association.skippingAssociation(enabled = true, clipboardShown = true))
-        assertEquals(DeletionTarget.DOCUMENT, association.skippingAssociation(enabled = true, clipboardShown = false))
-        assertEquals(DeletionTarget.DOCUMENT, inFlight.skippingAssociation(enabled = true, clipboardShown = false))
+        assertEquals(DeletionTarget.CANDIDATES, association.skippingAssociation(enabled = false))
+        assertEquals(DeletionTarget.DOCUMENT, association.skippingAssociation(enabled = true))
+        assertEquals(DeletionTarget.DOCUMENT, inFlight.skippingAssociation(enabled = true))
         for (other in listOf(DeletionTarget.WAIT, DeletionTarget.COMPOSITION, DeletionTarget.ENGLISH, DeletionTarget.DOCUMENT))
-            assertEquals(other, other.skippingAssociation(enabled = true, clipboardShown = true))
+            assertEquals(other, other.skippingAssociation(enabled = true))
     }
     /** 删字后候选栏只留建议条：编码、联想、同音字都不留，条上的条目和验证码原样带回（#929）。 */
     @Test fun onlyTheClipboardStripSurvivesDocumentDeletion() {

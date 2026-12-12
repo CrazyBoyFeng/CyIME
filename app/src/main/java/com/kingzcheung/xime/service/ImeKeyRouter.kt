@@ -3415,7 +3415,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 先作废再读候选：联想恰好在两步之间送达时，要么算“在等”，要么已经看得到，不会落成删正文。
         val predictionWasPending = service.predictionManager.invalidatePendingPredictions()
         val candState = service.candidateState.value
-        // 「退格不删建议条」打开时条不算挡退格的候选（#929）；关着（默认）时和以前一样，退格先收起条。
+        // 「退格不删建议条」打开时条不算挡退格的候选（#929）；关着（默认）时条照旧挡，
+        // 但「退格直接删字」开着时也照样跳过：那一下退格删字的同时收起条，不再先耗一下只收条（#929）。
         val keepBar = com.kingzcheung.xime.clipboard.clipboardBarKeepsOnDelete(service)
         val strip = if (keepBar) clipboardStripOnly(candState) else CandidateState()
         val target = deletionTarget(
@@ -3428,8 +3429,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 !candState.isDigitPhraseList) ||
                 (candState.isShowingRecentClipboard && !keepBar),
             predictionPending = predictionWasPending,
-        ).skippingAssociation(SettingsPreferences.isDeleteSkipsAssociation(service),
-            candState.isShowingRecentClipboard && !keepBar)
+        ).skippingAssociation(SettingsPreferences.isDeleteSkipsAssociation(service))
         if (target == DeletionTarget.WAIT) return
         if (hold?.allowsDeletion(target.consumesImeContent) == false) return
         if (target == DeletionTarget.COMPOSITION && consumeAuxDelete()) {

@@ -19,11 +19,11 @@ internal fun deletionTarget(engineComposing: Boolean?, uiComposing: Boolean, par
 internal val DeletionTarget.consumesImeContent: Boolean get() = this == DeletionTarget.COMPOSITION
 
 /**
- * 设置「退格直接删字」打开时，候选栏挡着的那一下退格改成删字——联想词（含在途的联想）、剪贴板建议条都算：
- * 建议条不再单独耗一下退格去收条，「退格不删建议条」关着时那一下退格删字的同时收掉条（#929）。
- * [clipboardShown] 只是这一下退格会收起建议条的标记，跳过判断不再看它；参数随调用处一起清掉。
+ * 设置「退格直接删字」打开时，联想词（含在途的联想）挡着的那一下退格改成删字；剪贴板建议条挡着也一样，
+ * 不单独耗一下退格去收条——「退格不删建议条」开着时条由删字路径原样带回，关着时那一下退格删字的同时
+ * 收掉条（#929）。
  */
-internal fun DeletionTarget.skippingAssociation(enabled: Boolean, clipboardShown: Boolean): DeletionTarget =
+internal fun DeletionTarget.skippingAssociation(enabled: Boolean): DeletionTarget =
     if (enabled && this == DeletionTarget.CANDIDATES) DeletionTarget.DOCUMENT else this
 
 /**
