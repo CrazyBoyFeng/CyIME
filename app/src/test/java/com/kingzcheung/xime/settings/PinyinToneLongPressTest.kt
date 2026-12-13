@@ -22,7 +22,10 @@ class PinyinToneLongPressTest {
 
     private fun section(name: String): String {
         val text = repoFile("src/main/assets/xime.yaml").readText()
-        return text.substringAfter("\n  $name:\n").substringBefore("\n  ")
+        // 子键至少缩进四格，"\n  "（换行＋两格）是每个子行的前缀，substringBefore 会在第一个子行就截断；
+        // 换行＋恰好两格缩进＋非空白才是同层的下一个键，到那里停。
+        val body = text.substringAfter("\n  $name:\n")
+        return body.substring(0, Regex("\n  \\S").find(body)?.range?.first ?: body.length)
     }
 
     /** 这些 section 的字母键不再配 long_press（#1013 删除）。 */
@@ -50,7 +53,8 @@ class PinyinToneLongPressTest {
 
     @Test fun languageKeyboardsKeepTheirAccentLetters() {
         // 西语长按 e 出 é、俄语长按 е 出 ё、韩语长按 ㄱ 出 ㄲ：这些字母打这些语言离不开。
-        assertTrue(section("qwerty_spanish").substringAfter("\"e\": {").substringBefore("\n").contains("\"é\""))
+        // 西语键名不带引号（俄语、韩语的带），按行找；其余照键名带引号取。
+        assertTrue(section("qwerty_spanish").lines().any { it.trimStart().startsWith("e: {") && "\"é\"" in it })
         assertTrue(section("jcuken_russian").substringAfter("\"е\": {").substringBefore("\n").contains("\"ё\""))
         assertTrue(section("dubeolsik_korean").substringAfter("\"ㄱ\": {").substringBefore("\n").contains("\"ㄲ\""))
     }

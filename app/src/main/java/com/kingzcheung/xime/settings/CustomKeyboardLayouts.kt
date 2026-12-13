@@ -158,16 +158,25 @@ data class CustomKeyboardLayout(
                 val source = base[key.first().toString()] ?: KeyGestureConfig()
                 // Swipes keep their physical position; a honeycomb has none to keep, so each letter keeps its own.
                 val hint = if (honeycomb) source.swipeUp else base[referenceRows()[rowIndex][column].toString()]?.swipeUp
-                // 长按不再给合并键排字母大小写（#1013 删除）：长按气泡由上下角标和「长按-其它」组成（KeyButton 组装）。
+                // 长按不再给合并键排内置的字母大小写（#1013 删除）：长按气泡由上下角标和「长按-其它」组成（KeyButton 组装）；
+                // xime.custom.yaml 里用户给键写的 long_press 气泡照旧保留（26 键不换排列就在用，换了排列不能丢）：
+                // 单字母键带自己的，合并键把组内字母写的依次排开、没写的不再补大小写。
                 result[key] = source.copy(
                     tap = GestureDef(label = key, value = key.first().toString()), swipeUp = hint,
-                    longPress = null, longPressExtra = ""
+                    longPress = if (key.length == 1) source.longPress else mergedLongPress(key, base)
                 )
                 column += key.length
             }
         }
         return result
     }
+    /**
+     * 合并键上组内字母各自写的长按气泡（xime.custom.yaml）依次排开（用户 11-17），重复的只留一个；
+     * 原版给没写的字母补大小写的设计已删（#1013），组内都没写就不弹（longPress 为 null）。
+     */
+    private fun mergedLongPress(key: String, base: Map<String, KeyGestureConfig>): LongPressConfig? =
+        key.flatMap { c -> base[c.toString()]?.longPress?.values.orEmpty() }
+            .takeIf { it.isNotEmpty() }?.let { LongPressConfig("bubble", it.distinctBy { def -> def.label }) }
     /** Generate an independent prism; the base dictionary, translator and all other options are reused. */
     fun schema(base: String): String {
         require(valid())
