@@ -474,4 +474,45 @@ class EditorSessionInputPolicyTest {
         session.completePreparation(left.isAsciiMode, left.currentSchemaId)
         assertNull(session.engineAsciiOverride())
     }
+
+    /** #648 建议的语言一个可用方案都没有（语言开着、方案全关了）：当作没建议，不强关英文、不算会话域。 */
+    @Test fun unsatisfiableHintIsDroppedLikeNoHintWasGiven() {
+        val session = EditorSessionInputPolicy()
+        val answer = editor(InputType.TYPE_CLASS_TEXT)
+        // 用户正用英文直接输入，应用建议了一个挑不出方案的语言。
+        session.begin(answer, false, true, "rime_ice",
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        assertTrue(session.scoped)
+        assertEquals(false, session.engineAsciiOverride())
+        // 准备时发现兑现不了：整个会话回到普通文本框，不再强关英文（引擎保持原样）。
+        session.ignoreHint()
+        assertNull(session.hint)
+        assertNull(session.schemaOverride)
+        assertNull(session.asciiOverride)
+        assertFalse(session.scoped)
+        assertNull(session.engineAsciiOverride())
+        session.completePreparation(true, "rime_ice")
+        assertNull(session.engineAsciiOverride())
+        // 之后的框照普通文本框恢复/写回，不再挂在这个建议上。
+        assertEquals(EditorSessionPresentation(true, "rime_ice"),
+            session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, true, "rime_ice"))
+        // 再丢一次不作数（本来就没建议了）。
+        session.begin(answer, false, true, "rime_ice",
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        session.ignoreHint()
+        session.ignoreHint()
+        assertNull(session.hint)
+    }
+
+    /** #648 冷启动挂起的进框前状态：建议被丢弃时一并作废，不再补记。 */
+    @Test fun droppedHintDiscardsItsPendingColdStartCapture() {
+        val session = EditorSessionInputPolicy()
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        session.ignoreHint()
+        // 补记作废：离开时不按已丢弃的建议恢复，按当前真实状态走。
+        session.captureOriginal(true, "saved-layout")
+        assertEquals(EditorSessionPresentation(false, "current"),
+            session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "current"))
+    }
 }

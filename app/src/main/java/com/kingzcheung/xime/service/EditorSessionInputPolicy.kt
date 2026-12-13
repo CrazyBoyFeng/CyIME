@@ -210,6 +210,21 @@ internal class EditorSessionInputPolicy {
         original = EditorSessionPresentation(ascii, schema)
     }
 
+    /**
+     * #648 建议的语言挑不出任何可用的方案（语言开着、方案全关了）：建议兑现不了，当作没建议——
+     * 会话回到普通文本框（不算域、不强关英文、不记 original），连挂起的补记一并作废。
+     * 由 [EditorInputPreparation] 在引擎就绪、确认挑不出方案时调用；英文建议靠 ascii_mode 就能
+     * 兑现，不在此列。
+     */
+    fun ignoreHint() {
+        if (hint == null) return
+        hint = null
+        schemaOverride = null
+        asciiOverride = null
+        original = null
+        originalPending = false
+    }
+
     fun completePreparation(engineAscii: Boolean, engineSchema: String) {
         // On a cold start the saved language and layout are available only after Rime is ready.
         if (keepsLanguage && asciiOverride == null)
