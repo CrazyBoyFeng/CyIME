@@ -17,6 +17,7 @@ import com.kingzcheung.xime.clipboard.ClipboardDraftSaveResult
 import com.kingzcheung.xime.clipboard.ClipboardFormSubmission
 import com.kingzcheung.xime.service.QuickSendFormEditTextHolder
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Box
@@ -127,6 +129,7 @@ import com.kingzcheung.xime.ui.menubar.ClipboardView
 import com.kingzcheung.xime.ui.menubar.SchemaListView
 import com.kingzcheung.xime.ui.menubar.ToolbarCustomizeView
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
+import com.kingzcheung.xime.ui.theme.CyMotion
 import com.kingzcheung.xime.ui.theme.keyboardBackground
 import com.kingzcheung.xime.ui.theme.cySwapFadeIn
 import com.kingzcheung.xime.util.FileLogger
@@ -421,9 +424,10 @@ fun KeyboardView(
         if (storedInputPreferences.splitKeyboardEnabled && !splitFitsScreen)
             storedInputPreferences.copy(splitKeyboardEnabled = false) else storedInputPreferences
     }
-    // 「ing 放在 Shift 键上」决定 26 键第二排补不补分号键；只由输入法自己的键盘交给 KeysConfigHelper（设置页的预览不改它）。
-    LaunchedEffect(inputPreferences.doublePinyinSemicolonOnShift) {
+    // 「ing 放在 Shift 键上」与「中排显示分号键」决定 26 键第二排补不补分号键；只由输入法自己的键盘交给 KeysConfigHelper（设置页的预览不改它）。
+    LaunchedEffect(inputPreferences.doublePinyinSemicolonOnShift, inputPreferences.qwertySemicolonKey) {
         com.kingzcheung.xime.settings.KeysConfigHelper.setSemicolonOnShift(inputPreferences.doublePinyinSemicolonOnShift)
+        com.kingzcheung.xime.settings.KeysConfigHelper.setQwertySemicolonKey(inputPreferences.qwertySemicolonKey)
     }
     // 分体中缝：服务提供同一份测量，触摸区与玻璃模糊也据此避开中缝。
     val splitKeyboardGap = LocalSplitKeyboardGap.current ?: remember { SplitKeyboardGap() }
@@ -717,6 +721,10 @@ fun KeyboardView(
         oneHandedAllowed = !state.handwritingExpanded &&
             !(inputPreferences.splitKeyboardEnabled && splitsFullWidth(state.currentSchemaId, state.isAsciiMode, state.isFloatingMode)),
         sidesFilled = inputPreferences.fillBlankAreas && !state.handwritingExpanded,
+        unifiedSideBackdrop = if (!state.handwritingExpanded && backgroundMotion == null) {
+            Modifier.keyboardBackground(themeScheme.keyboardBackground, state.isDarkTheme, keyboardBgColor,
+                imageSlot = backgroundImageSlot)
+        } else null,
         // 分体两半按屏幕对称：挖孔或横屏导航栏只在一边时，另一边也往里让同样多。
         symmetricSides = inputPreferences.splitKeyboardEnabled && !state.handwritingExpanded &&
             splitsFullWidth(state.currentSchemaId, state.isAsciiMode, state.isFloatingMode),
@@ -747,8 +755,9 @@ fun KeyboardView(
             if (point == null) candidateStrokeInk.clear()
             else (point - candidateStrokeRoot).let { candidateStrokeInk.add(com.kingzcheung.xime.handwriting.StrokePoint(it.x, it.y)) }
         }
+        val skipCardPaint = LocalUnifiedSideBackdropActive.current
         Box(modifier = Modifier.fillMaxSize().then(contentModifier)
-            .then(if (contentPaint == null) Modifier else Modifier.bleedBottomOut(bleedPx).then(contentPaint).bleedBottomIn(bleedPx))
+            .then(if (contentPaint == null || skipCardPaint) Modifier else Modifier.bleedBottomOut(bleedPx).then(contentPaint).bleedBottomIn(bleedPx))
             .inlineQuickActionGestures(inlineEditor)
             .onGloballyPositioned { candidateStrokeRoot = it.localToRoot(androidx.compose.ui.geometry.Offset.Zero) }
             .drawWithContent {
@@ -799,8 +808,11 @@ fun KeyboardView(
         LaunchedEffect(strokeRevision, strokeDrawing) {
             if (strokeWindow && !strokeDrawing) { kotlinx.coroutines.delay(1000); strokeWindow = false }
         }
-        LaunchedEffect(candidatePageExpanded, inputPreferences.strokeAssistSlideActive, state.inputSessionId, state.currentSchemaId) {
-            if (!candidatePageExpanded && !inputPreferences.strokeAssistSlideActive) { strokeCode = ""; strokeWindow = false }
+        LaunchedEffect(inputPreferences.auxCodeStroke, inputPreferences.strokeAssistSlideActive, state.inputSessionId, state.currentSchemaId) {
+            if (!inputPreferences.auxCodeStroke && !inputPreferences.strokeAssistSlideActive) {
+                strokeCode = ""
+                strokeWindow = false
+            }
         }
         LaunchedEffect(state.inputSessionId) {
             snapshotFlow { candidateState.value.inputText to candidateState.value.associationCandidates }
@@ -1184,12 +1196,18 @@ fun KeyboardView(
                     editPreedit(key = key); true
                 } else { closePreeditEditor(); false }
             }) else null
+            callbacks.onConsumeStrokeDelete = if (strokeCode.isNotEmpty()) ({
+                strokeCode = strokeCode.dropLast(1)
+                if (strokeCode.isEmpty()) strokeWindow = false
+                true
+            }) else null
         }
         DisposableEffect(callbacks) {
             onDispose {
                 callbacks.onDismissPreeditEditor = null
                 callbacks.onExitPreeditEditor = null
                 callbacks.onPreeditKeyInput = null
+                callbacks.onConsumeStrokeDelete = null
                 callbacks.onSentenceHorizontalDelete = null
                 callbacks.onPreeditCursorMove = null
                 preeditRequest++
@@ -1288,10 +1306,6 @@ fun KeyboardView(
                         viewModel.closeOverlay()
                         callbacks.onFloatingModeChange?.invoke(!state.isFloatingMode)
                     })
-                    ToolbarButton.ONE_HANDED -> ({
-                        viewModel.closeOverlay()
-                        callbacks.onOneHandedToggle?.invoke()
-                    })
                     ToolbarButton.GLASS -> ({
                         val glass = com.kingzcheung.xime.settings.FrostedGlassPreferences.read(quickContext)
                         com.kingzcheung.xime.settings.FrostedGlassPreferences.save(quickContext, glass.copy(enabled = !glass.enabled))
@@ -1389,24 +1403,6 @@ fun KeyboardView(
                 ToolbarButton.VOICE -> state.voiceSticky
                 ToolbarButton.SOUND -> quickToggles.sound || quickToggles.vibration
                 ToolbarButton.FLOATING -> state.isFloatingMode
-                ToolbarButton.ONE_HANDED -> {
-                    val splitActive = inputPreferences.splitKeyboardEnabled &&
-                        splitsFullWidth(state.currentSchemaId, state.isAsciiMode, state.isFloatingMode)
-                    if (state.isFloatingMode || splitActive || state.handwritingExpanded) false
-                    else {
-                        val w = state.keyboardWidthDp.takeIf { it > 0 }
-                            ?: resolvedFixedKeyboardWidth(screenW, state.fixedWidthDp)
-                        val travel = ((screenW - w) / 2f).coerceAtLeast(0f)
-                        val shift = state.fixedOffsetX.toFloat().coerceIn(-travel, travel)
-                        val cardLeft = travel + shift
-                        resolveOneHandedSideState(
-                            hostWidthDp = screenW.toFloat(),
-                            cardLeftDp = cardLeft,
-                            cardRightDp = cardLeft + w,
-                            fold = KeyboardFoldState.fold,
-                        ).mode != OneHandedEmptySideMode.NONE
-                    }
-                }
                 ToolbarButton.GLASS -> inputPreferences.frostedGlass.enabled
                 ToolbarButton.DAY_NIGHT -> state.isDarkTheme
                 ToolbarButton.INCOGNITO -> quickToggles.incognito
@@ -1507,7 +1503,8 @@ fun KeyboardView(
             // 键盘上手写（12-04，和角标上下滑、滑行三选一）：中文键盘上开着、没在手写板上时，键盘层接笔画，
             // 认出的字和手写板一样进 handwritingPending、候选栏。KeyboardLayout 再挡掉 14 键、注音等（见 LocalKeyboardInk）。
             val keyboardInkOn = inputPreferences.keyboardHandwritingActive && !isHandwritingPage && !state.isAsciiMode &&
-                state.inputProfile.language == InputLanguage.CHINESE && underlyingPage is KeyboardPage.Main
+                state.inputProfile.language == InputLanguage.CHINESE && underlyingPage is KeyboardPage.Main &&
+                com.kingzcheung.xime.settings.LayoutTraits.of(state.inputProfile.layout).oneKeyPerLetter
             // 认完以后的按键（[HandwritingInputSession.press] 先认完这一笔再交过来）：同手写板，空格上屏首选，删除删候选。
             // 按键处理写在下面键盘那一段（要用到 fullScreenOnKeyPress），这里只留个位置；不是 State，改它不重组。
             val keyboardInkKey = remember { arrayOfNulls<(String) -> Unit>(1) }
@@ -1744,8 +1741,14 @@ fun KeyboardView(
                 candidateState.value.expandedCandidatesLoaded
 
             val cs = candidateState.value
-            val strokeActive = (candidatePageExpanded || inputPreferences.strokeAssistSlideActive) &&
-                strokeCode.isNotEmpty() && strokeTable != null
+            val strokeActive = expandedStrokeFilterShown(
+                isAsciiMode = state.isAsciiMode,
+                showHandwritingCandidates = showHandwritingCandidates,
+                hasStrokeTable = strokeTable != null,
+                isChinese = state.inputProfile.language == InputLanguage.CHINESE,
+                strokeToneEnabled = inputPreferences.auxCodeStroke,
+                strokeAssistSlideEnabled = inputPreferences.strokeAssistSlideActive,
+            ) && strokeCode.isNotEmpty() && strokeTable != null
             val barStrokeIndices = if (!expandedDataMode && strokeActive) {
                 cs.candidates.indices.filter { strokeTable!!.matches(cs.candidates[it], strokeCode) }
             } else null
@@ -1772,8 +1775,10 @@ fun KeyboardView(
             } else {
                 emptyList()
             }
-            // 释义模式只换显示用注释；点选仍按索引回到原候选数据（九键靠其中的拼音定位）。
+            // 释义 / 辅助码模式只换显示用注释；点选仍按索引回到原候选数据（九键靠其中的拼音定位）。
             val glossRevision = CandidateGlossary.revision
+            val auxCommentRevision = com.kingzcheung.xime.rime.AuxCodeComments.revision
+            val auxCommentActive = com.kingzcheung.xime.rime.AuxCodeComments.isActive
             val glossChinese = !state.isAsciiMode && state.inputProfile.language == InputLanguage.CHINESE
             // 按住 Shift（屏幕键、物理键或九键长按“下一项”）时有英文的候选中英对调，此时点选上屏英文。
             val shiftModeNow by viewModel.shiftMode.collectAsStateWithLifecycle()
@@ -1785,7 +1790,7 @@ fun KeyboardView(
                 cs.calculatorCandidates, handwritingCandidates, handwritingComments, showHandwritingCandidates,
                 railExpanded, expandedDataMode, isHandwritingPage, cs.smsVerificationCode, cs.clipboardImage, cs.clipboardExtractedCount,
                 cs.candidateFocus, cs.engineRevision, cs.candidateActions, state.inputProfile,
-                hardwareCandidateHighlight, glossRevision, glossChinese, glossSwap,
+                hardwareCandidateHighlight, glossRevision, auxCommentRevision, auxCommentActive, glossChinese, glossSwap,
                 liveGlide, englishGlide, sentenceEdit, sentenceCode, sentenceWord, sentenceWords, sentenceConfirmed,
                 strokeActive, strokeCode, barStrokeIndices, visibleAssociations, sentenceWordIndices, cs.auxCodeLabel, cs.isDeletionRecovery,
             ) {
@@ -1821,6 +1826,7 @@ fun KeyboardView(
                     val comments = liveGlide.candidates.map { it.comment }
                     val (shownTexts, shownComments) = when {
                         glossSwap -> CandidateGlossary.swapped(texts, comments)
+                        glossChinese && auxCommentActive -> texts to com.kingzcheung.xime.rime.AuxCodeComments.annotate(texts, comments)
                         glossChinese -> texts to CandidateGlossary.annotate(texts, comments)
                         else -> texts to comments
                     }
@@ -1842,6 +1848,7 @@ fun KeyboardView(
                         else barStrokeIndices?.map { cs.candidateComments.getOrElse(it) { "" } } ?: cs.candidateComments
                     val (shownTexts, shownComments) = when {
                         glossSwap -> CandidateGlossary.swapped(barTexts, barComments)
+                        glossChinese && auxCommentActive -> barTexts to com.kingzcheung.xime.rime.AuxCodeComments.annotate(barTexts, barComments)
                         glossChinese -> barTexts to CandidateGlossary.annotate(barTexts, barComments)
                         else -> barTexts to barComments
                     }
@@ -1928,24 +1935,17 @@ fun KeyboardView(
                     SentenceCandidateHighlight(owner.sentence(replacement), owner.start, owner.start + replacement.length)
                 },
                 LocalCorrectionFullScheme provides correctionScheme.takeIf { !doublePinyinKeysShown }) {
-            val directAuxActive = inputPreferences.auxCodeDirect &&
-                com.kingzcheung.xime.service.DirectAuxLayout.resolve(
-                    state.inputProfile,
-                    when {
-                        inputPreferences.doublePinyinAuxCode -> "aux"
-                        inputPreferences.auxCodeStrokeTone -> com.kingzcheung.xime.service.AuxCodeController.STROKE_DIRECT_SCHEMA
-                        else -> null
-                    },
-                ) != null
+            val shapeAuxActive = inputPreferences.doublePinyinAuxCode &&
+                com.kingzcheung.xime.service.AuxCodeController.shapeAuxSupports(state.inputProfile, hardwareKeyboardConnected)
             val auxBarChipShown = auxCodeChipShown(
-                auxEnabled = inputPreferences.auxCodeEnabled,
                 layoutSupports = com.kingzcheung.xime.service.AuxCodeController.layoutSupports(state.inputProfile),
                 isAsciiMode = state.isAsciiMode,
                 isComposing = cs.isComposing,
                 inputText = cs.inputText,
                 auxCodeOpen = cs.auxCodeOpen,
-                strokeToneEnabled = inputPreferences.auxCodeStrokeTone,
-                directAuxActive = directAuxActive,
+                chipTriggerEnabled = inputPreferences.auxCodeShowChip,
+                strokeToneEnabled = inputPreferences.auxCodeStroke || inputPreferences.auxCodeTone,
+                shapeAuxActive = shapeAuxActive,
             )
             ScaledCandidateBar(candidateBarScaleState.floatValue) {
             CandidateBar(
@@ -1985,7 +1985,8 @@ fun KeyboardView(
                 },
                 page = barPage,
                 candidatePageExpanded = candidatePageExpanded,
-                strokeFilterLabel = if (strokeActive) candidateStrokeLabel(strokeCode) else "",
+                strokeFilterLabel = "",
+                strokePreedit = if (strokeActive) candidateStrokeLabel(strokeCode) else "",
                 // #860 改局部时左边总有一个写着「取消」的键：放弃这次修改，回到改之前的整句（不上屏、不清空）。
                 editCancelLabel = if (sentenceEdit != null && !strokeActive) "取消" else "",
                 commentsAreGlosses = glossChinese && CandidateGlossary.isLoaded,
@@ -2247,7 +2248,15 @@ fun KeyboardView(
                 // 数据源为服务层的跨页全量候选（expandedCandidates），行分组惰性渲染
                 // （LazyColumn 只画可见行），可上下滑动 + 翻页键滚动一屏，不驱动 rime 翻页。
                 val allExpanded = candidateState.value.expandedCandidates
-                val strokeActive = strokeCode.isNotEmpty() && strokeTable != null
+                val expandedStrokeFilterAllowed = expandedStrokeFilterShown(
+                    isAsciiMode = state.isAsciiMode,
+                    showHandwritingCandidates = showHandwritingCandidates,
+                    hasStrokeTable = strokeTable != null,
+                    isChinese = state.inputProfile.language == InputLanguage.CHINESE,
+                    strokeToneEnabled = inputPreferences.auxCodeStroke,
+                    strokeAssistSlideEnabled = inputPreferences.strokeAssistSlideActive,
+                )
+                val strokeActive = expandedStrokeFilterAllowed && strokeCode.isNotEmpty() && strokeTable != null
                 val associationIndices = cs.associationCandidates.indices.filter {
                     !strokeActive || strokeTable!!.matches(cs.associationCandidates[it], strokeCode)
                 }
@@ -2337,13 +2346,19 @@ fun KeyboardView(
                 // 仅过滤并保留引擎索引；换行在候选区测得实际可用宽度后进行。
                 val glossExpanded = !state.isAsciiMode && state.inputProfile.language == InputLanguage.CHINESE
                 val expandedGlossRevision = CandidateGlossary.revision
-                val currentEntries = remember(allExpanded, singleCharFilter, visibleBarCandidates, glossExpanded, expandedGlossRevision, strokeCode, strokeTable, strokeActive) {
+                val expandedAuxRevision = com.kingzcheung.xime.rime.AuxCodeComments.revision
+                val expandedAuxActive = com.kingzcheung.xime.rime.AuxCodeComments.isActive
+                val currentEntries = remember(allExpanded, singleCharFilter, visibleBarCandidates, glossExpanded, expandedGlossRevision, expandedAuxRevision, expandedAuxActive, strokeCode, strokeTable, strokeActive) {
                     ExpandedCandidatePager.filterIndices(allExpanded, singleCharFilter).filter { gi ->
                         !strokeActive || strokeTable!!.matches(allExpanded[gi].text, strokeCode)
                     }.map { gi ->
                         val comment = allExpanded[gi].comment
                         CandidateEntry(allExpanded[gi].text,
-                            if (glossExpanded) CandidateGlossary.annotate(allExpanded[gi].text, comment) else comment, gi)
+                            when {
+                                glossExpanded && expandedAuxActive -> com.kingzcheung.xime.rime.AuxCodeComments.annotate(allExpanded[gi].text, comment)
+                                glossExpanded -> CandidateGlossary.annotate(allExpanded[gi].text, comment)
+                                else -> comment
+                            }, gi)
                     }.let { entries ->
                         // Exclude only the exact rendered prefix; preserve native selection indices.
                         remainingCandidates(entries, visibleBarCandidates)
@@ -2390,9 +2405,8 @@ fun KeyboardView(
                         barHasCandidates = sentenceEdit == null && visibleBarCandidates.isNotEmpty(),
                         engineRevision = displayedExpandedRevision,
                         associationCandidates = if (sentenceEdit != null) emptyList() else barAssociationWords.drop(barAssociationCount),
-                        // 笔画筛选（12-06 他：在会上下滑的列表上画笔画根本用不了）：改成列表下面固定一排笔画键，点一下加一笔。
-                        onStroke = if (!state.isAsciiMode && !showHandwritingCandidates && strokeTable != null &&
-                            state.inputProfile.language == InputLanguage.CHINESE) ::addCandidateStroke else null,
+                        // 笔画筛选仅在开启了「笔画与声调辅助」或「笔画辅助」时显示，关闭后不干扰双拼直接辅助或普通展开选词。
+                        onStroke = if (expandedStrokeFilterAllowed) ::addCandidateStroke else null,
                         strokeCode = strokeCode,
                         onClearStrokes = ::clearCandidateStroke,
                         backgroundColor = keyboardBgColor,
@@ -2417,13 +2431,8 @@ fun KeyboardView(
                         singleCharacterSourceSize = if (singleCharFilter) allExpanded.size else 0,
                     ),
                     callbacks = CandidatePageCallbacks(
-                        // 展开页里左右划收回：只在「候选滑到头回弹展开」打开时有（11-21 他：默认关，同 1.15.101）。
-                        onCollapse = if (inputPreferences.candidateSwipeExpand) {
-                            {
-                                toolbarFeedback()
-                                viewModel.setCandidatePageExpanded(false)
-                            }
-                        } else null,
+                        // 纵向展开候选列表只做上下滚动，禁止列表区左右横滑拖拽（候选栏顶条自身的左右拉收起不受影响）。
+                        onCollapse = null,
                         onCandidateSelect = { entry ->
                             if (sentenceEdit != null) {
                                 if (sentenceWordsCode == sentenceCode && sentenceWordsSelection == sentenceSelected) sentenceWords.getOrNull(entry.globalIndex)?.let {
@@ -2529,12 +2538,7 @@ fun KeyboardView(
                                     viewModel.setCandidatePageExpanded(false)
                                 }
                             } else if (isT9Layout) {
-                                if (candidateState.value.auxCodeLabel.isNotEmpty()) {
-                                    callbacks.onKeyPress("delete", false)
-                                } else {
-                                    if (candidateState.value.auxCodeOpen)
-                                        callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.DONE, false)
-                                    t9Controller.onDeleted { result ->
+                                t9Controller.onDeleted { result ->
                                     when (result) {
                                         T9InputController.DeleteResult.UNDO_COMMIT ->
                                             t9Controller.clearRimeAndResend()
@@ -2542,15 +2546,15 @@ fun KeyboardView(
                                             callbacks.onKeyPress("delete", false)
                                         else -> {}
                                     }
-                                    }
                                 }
                             } else {
-                                // 与九键左栏同一规则：选过拼音时，删除键先撤销最后选的那个拼音，没有可撤销的才删字。
+                                // 与九键左栏同一规则：选过拼音且当前未处于辅助码补码/筛字态时，删除键先撤销最后选的那个拼音。
                                 val snapshot = syllableSnapshot
                                 val edit = pendingEdit
-                                if (edit != null && edit.owner.letterGroup == null && currentSyllable(edit.owner)) {
+                                val hasAux = candidateState.value.auxCodeOpen || candidateState.value.auxCodeLabel.isNotEmpty()
+                                if (!hasAux && edit != null && edit.owner.letterGroup == null && currentSyllable(edit.owner)) {
                                     edit.deletes++
-                                } else if (snapshot != null && snapshot.chosen > 0 && currentSyllable(snapshot) &&
+                                } else if (!hasAux && snapshot != null && snapshot.chosen > 0 && currentSyllable(snapshot) &&
                                     callbacks.onUndoPinyinSyllable != null) {
                                     editSyllable(snapshot, null)
                                 } else {
@@ -2559,13 +2563,13 @@ fun KeyboardView(
                             }
                         },
                         onClearStrokeFilter = if (strokeCode.isNotEmpty()) ::clearCandidateStroke else null,
-                        onClear = { callbacks.onKeyPress("clear_all", false) },
+                        onClear = { clearCandidateStroke(); callbacks.onKeyPress("clear_all", false) },
                         onEnter = {
                             callbacks.onKeyPress("enter", false)
                         },
                         onKeyPressDown = callbacks.onKeyPressDown,
                         onKeyRelease = callbacks.onKeyRelease,
-                        onClearComposition = { callbacks.onKeyPress("clear_composition", false) },
+                        onClearComposition = { clearCandidateStroke(); callbacks.onKeyPress("clear_composition", false) },
                         onUndoClear = { callbacks.onKeyPress("undo_clear", false) },
                     ),
                     pageScrollEvents = viewModel.expandedPageScrollEvents,
@@ -2750,14 +2754,35 @@ fun KeyboardView(
                             val auxPad by remember(candidateState) {
                                 androidx.compose.runtime.derivedStateOf { candidateState.value.auxCodePad }
                             }
-                            val strokeSlideOn by remember(candidateState, inputPreferences.strokeAssistSlideActive,
-                                state.isAsciiMode, auxPad, strokeTable) {
+                            val layoutTraits = remember(state.inputProfile.layout) {
+                                com.kingzcheung.xime.settings.LayoutTraits.of(state.inputProfile.layout)
+                            }
+                            val isMergedLetterSwipeTyping = layoutTraits.mergedKeys && inputPreferences.fourteenLetterSwipeActive
+                            val isChineseGlideTyping = !state.isAsciiMode && inputPreferences.chineseGlideActive &&
+                                com.kingzcheung.xime.glide.chineseGlideEncoding(
+                                    state.inputProfile, state.currentSchemaId, inputPreferences.externalGlideEncodings,
+                                ) != null
+                            val isT9DragTyping = layoutTraits.tap == com.kingzcheung.xime.settings.TapCode.DIGIT &&
+                                (inputPreferences.t9GlideActive || inputPreferences.t9FlickLettersActive)
+                            val strokeSlideOn by remember(
+                                candidateState,
+                                inputPreferences.strokeAssistSlideActive,
+                                state.isAsciiMode,
+                                auxPad,
+                                strokeTable,
+                                showHandwritingCandidates,
+                                isMergedLetterSwipeTyping,
+                                isChineseGlideTyping,
+                                isT9DragTyping,
+                            ) {
                                 androidx.compose.runtime.derivedStateOf {
                                     inputPreferences.strokeAssistSlideActive && !state.isAsciiMode && !auxPad &&
                                         strokeTable != null && !showHandwritingCandidates &&
-                                        candidateState.value.let { it.isComposing || it.associationCandidates.isNotEmpty() }
+                                        !isMergedLetterSwipeTyping && !isChineseGlideTyping && !isT9DragTyping &&
+                                        candidateState.value.isComposing
                                 }
                             }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalStrokeAssistSlideActive provides strokeSlideOn) {
                             androidx.compose.foundation.layout.Box(
                                 Modifier.weight(1f).keyboardStrokeAssistGesture(
                                     enabled = strokeSlideOn,
@@ -2782,20 +2807,20 @@ fun KeyboardView(
                                 onKeyPressDown = callbacks.onKeyPressDown,
                                 onKeyRelease = callbacks.onKeyRelease,
                                 onDelete = {
-                                    val cur = candidateState.value
-                                    if (cur.auxCodeLabel.isNotEmpty() || keyboardState !is KeyboardLayoutState.T9Pinyin) {
+                                    if (keyboardState !is KeyboardLayoutState.T9Pinyin) {
                                         callbacks.onKeyPress("delete", false)
                                     } else {
-                                        if (cur.auxCodeOpen)
-                                            callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.DONE, false)
                                         t9Delete(t9Controller, callbacks) { callbacks.onKeyPress(it, false) }
                                     }
                                 },
+                                showStrokes = inputPreferences.auxCodeStroke,
+                                showTones = inputPreferences.auxCodeTone,
                                 keyBackgroundColor = keyBgColor, keyTextColor = keyTextColor,
                                 specialKeyBackgroundColor = specialKeyBgColor, specialKeyTextColor = specialKeyTextColor,
                                 panelColor = keyboardBgColor,
                                 modifier = Modifier.matchParentSize(),
                             )
+                            }
                             }
                             BottomLiftSpacer(renderedBottomPaddingDp, bottomLiftCursorOn, callbacks.onCursorMove)
                         }
@@ -3040,7 +3065,9 @@ fun KeyboardView(
         // 下面三块盖在键盘上的提示（语音没起来、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
         // 它在正式包里会超过 256 个寄存器，R8 会写错指令（见 proguard-rules.pro）。
         state.voiceNotice?.let { notice -> KeyboardVoiceNoticeLayer(notice, keyTextColor, keyboardBgColor, keyboardContext) }
-        state.forgetUndoMessage?.let { message -> KeyboardForgetUndoLayer(message, keyTextColor, keyboardBgColor, callbacks.onUndoForget) }
+        state.forgetUndoMessage?.let { message ->
+            KeyboardForgetUndoLayer(message, keyTextColor, keyboardBgColor, callbacks.onUndoForget, callbacks.onDismissForgetUndo)
+        }
 
         // 点了还在部署的方案：这块键盘就是那个方案在加载，和「正在加载词库」同一个样子，好了自动换上。
         // 不再在别的键盘上方挂一行一直转的提示：翻到数字、符号、手写、语音、英文时不显示；点「先不换」留在原来的键盘
@@ -3899,7 +3926,7 @@ private fun ClipboardSearchResults(
  * 只认真按着的 Shift：单次大写（含句首自动大写）亮着时滑动照旧只移光标，不变成选中。
  */
 @Composable
-private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences: KeyboardInputPreferences,
+internal fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences: KeyboardInputPreferences,
     suppressCursorMove: androidx.compose.runtime.MutableState<Boolean>): Modifier {
     val currentOnCursorMove = rememberUpdatedState(onCursorMove)
     val cursorUnitPx = rememberCursorUnitPx()
@@ -3928,7 +3955,11 @@ private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences
 
             try {
                 do {
-                    val event = awaitPointerEvent()
+                    // 未起滑前走 Main，让 Shift、语言键与键内手势先判；一旦进入移光标改走 Initial，
+                    // 跨行纵向偏移时不丢失捕获，也防止子按键在抬手时误出字或误触角标（#933）。
+                    val pass = if (isCursorGesture) androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                        else androidx.compose.ui.input.pointer.PointerEventPass.Main
+                    val event = awaitPointerEvent(pass)
                     val downs = event.changes.filter { it.pressed && !it.previousPressed }
                     fingers.onEvent(downs.map { it.id }, suppressCursorMove.value, isCursorGesture)
                     if (fingers.tracked != trackedId) {
@@ -3944,16 +3975,16 @@ private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences
                         val dx = change.position.x - origin.x
                         val dy = change.position.y - origin.y
                         if (!change.pressed) {
-                            if (isCursorGesture) event.changes.forEach { it.consume() }
+                            if (isCursorGesture) change.consume()
                             stopCursor(change.uptimeMillis)
                             fingers.release(change.id)
                             trackedId = null
-                        } else if (change.isConsumed) {
+                        } else if (change.isConsumed && !isCursorGesture) {
                             // 键自己接走了这根手指（退格左滑、角标上下滑等）：这根不再移光标，同原来。
                             stopCursor(null)
                             fingers.release(change.id)
                             trackedId = null
-                        } else if (keyboardSwipeHorizontal(dx, dy)) {
+                        } else if (isCursorGesture || keyboardSwipeHorizontal(dx, dy)) {
                             if (!isCursorGesture && kotlin.math.abs(dx) > activationThresholdPx) {
                                 isCursorGesture = true
                                 lastX = change.position.x
@@ -3963,7 +3994,7 @@ private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences
                             }
 
                             if (isCursorGesture) {
-                                event.changes.forEach { it.consume() }
+                                change.consume()
                                 cursorSteps.stepPx = lineCursorStepPx(cursorRootView.width / 2f,
                                     inputPreferences.cursorSwipeLines, CursorLineMetrics.charsPerLine, fallbackStepPx, cursorUnitPx)
                                 val steps = cursorSteps.move(change.position.x - lastX)
@@ -4066,16 +4097,57 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer
     }
 }
 
+/** 这条提示水平方向滑走多远算「滑走」（12-11）：跟手走到这里就收起，不到就弹回原位。 */
+private const val FORGET_UNDO_SWIPE_DISMISS_DP = 48
+
 /**
  * 长按删除候选后盖在键盘顶上的一行：说删掉了什么，右边「撤销」（12-07）。和语音提示同一个位置、同一个样子；
  * 只盖这一行，下面的键照常能按（按键、选字就收起，见 CandidateForgetUndo）。
+ * 12-11：这一行能像通知一样左右滑走，向左向右都算；滑走只收起提示，刚删的词库结果不动。
  */
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.KeyboardForgetUndoLayer(
     message: String, keyTextColor: Color, keyboardBgColor: Color, onUndo: (() -> Unit)?,
+    onDismiss: (() -> Unit)? = null,
 ) {
+    // 手势挂在这一行上，不挂外面 matchParentSize 的 Box：那层是整块键盘的覆盖层，挂上去会吃掉下面按键的
+    // 点击和滑动。跟手时只改平移、不淡出（用户 12-11：滑到后半段发涩，也不要透明度）；没滑够松手弹回原位。
+    val swipeScope = rememberCoroutineScope()
+    val dismissOnSwipe: () -> Unit = onDismiss ?: {}
+    val dismissAtPx = with(LocalDensity.current) { FORGET_UNDO_SWIPE_DISMISS_DP.dp.toPx() }
+    var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    LaunchedEffect(message) { settleJob?.cancel(); swipeOffsetPx = 0f }
     Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
-        Row(Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+        Row(Modifier.padding(8.dp)
+            // 只改 graphicsLayer 的平移：每帧只重画，不重新测量/重新放置，也不加透明图层（12-11 用户：后半段发涩）。
+            .graphicsLayer { translationX = swipeOffsetPx }
+            .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+            .then(if (onDismiss == null) Modifier else Modifier.pointerInput(onDismiss) {
+                detectHorizontalDragGestures(
+                    // 起滑时先停掉上一次的回弹，免得动画和跟手抢着写同一个位置。
+                    onDragStart = { settleJob?.cancel() },
+                    onDragCancel = {
+                        settleJob = swipeScope.launch {
+                            animate(swipeOffsetPx, 0f, animationSpec = CyMotion.move()) { value, _ -> swipeOffsetPx = value }
+                        }
+                    },
+                    onDragEnd = {
+                        // 滑够阈值：收回提示（和 3 秒到时、按键收起同一条路，dismiss() 本身幂等）。
+                        if (abs(swipeOffsetPx) >= dismissAtPx) {
+                            dismissOnSwipe()
+                        } else {
+                            settleJob = swipeScope.launch {
+                                animate(swipeOffsetPx, 0f, animationSpec = CyMotion.move()) { value, _ -> swipeOffsetPx = value }
+                            }
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        swipeOffsetPx += dragAmount
+                    },
+                )
+            })
             .padding(start = 12.dp).testTag("forget-undo"), verticalAlignment = Alignment.CenterVertically) {
             Text(message, color = keyTextColor, fontSize = 13.sp, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
             if (onUndo != null) TextButton(onClick = onUndo, modifier = Modifier.testTag("forget-undo-action")) {
