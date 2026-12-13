@@ -131,6 +131,8 @@ internal class EditorSessionInputPolicy {
     /** #648 应用给这个框建议的语言（EditorInfo.hintLocales）：进框期间语言只对本框生效，离开即恢复。 */
     @Volatile var hint: EditorHintLocales.Hint? = null; private set
     @Volatile private var restoreAscii: Boolean? = null
+    /** #648 冷启动带建议进的框挂起的「进框前状态」：还等着引擎就绪补记时为真（[begin] 的 engineReady 参数）。 */
+    private var originalPending = false
     /** Search-or-address bars, and email/URL fields when 「网址、邮箱框自动切英文」 is off, keep the current language. */
     @Volatile private var keepsLanguage = false
     private var original: EditorSessionPresentation? = null
@@ -145,7 +147,10 @@ internal class EditorSessionInputPolicy {
         addressEnglish: Boolean = true,
         // #648 应用建议的语言（imeHintLocales）：服务在 onStartInput 里解析好传进来（XimeInputMethodService），
         // 不在参数默认值里隐式解析，也不用全局注册的上下文。
-        hint: EditorHintLocales.Hint? = null): EditorSessionPresentation {
+        hint: EditorHintLocales.Hint? = null,
+        // 冷启动引擎未就绪（RimeEngine 未初始化）时 uiState 的语言还是默认值：此刻记的「进框前状态」不作数，
+        // 先挂起（original 留空），等 [captureOriginal] 在引擎载入持久状态后补记。
+        engineReady: Boolean = true): EditorSessionPresentation {
         val identity = info?.let { Triple(it.packageName, it.fieldId, it.inputType) }
         val next = EditorFieldPolicy.from(info)
         // Browsers can restart a named navigation bar as a new connection and change
@@ -176,7 +181,9 @@ internal class EditorSessionInputPolicy {
             else -> true
         }
         restoreAscii = previous.isAsciiMode.takeIf { wasSessionScoped && !next.scoped }
-        original = previous.takeIf { next.scoped || hint != null }
+        // #648 冷启动带建议进的框：真实的进框前状态要等引擎就绪才有，现在记下的只是 uiState 默认值，不作数。
+        originalPending = hint != null && !engineReady
+        original = if (originalPending) null else previous.takeIf { next.scoped || hint != null }
         return EditorSessionPresentation(asciiOverride ?: previous.isAsciiMode, schemaOverride ?: previous.currentSchemaId)
     }
 
@@ -192,6 +199,16 @@ internal class EditorSessionInputPolicy {
     }
 
     fun engineAsciiOverride(): Boolean? = asciiOverride ?: restoreAscii
+
+    /**
+     * #648 冷启动挂起的「进框前状态」在引擎就绪后补记：此刻引擎刚载入的持久状态（保存的方案与其语言）
+     * 才是进框前该有的样子。只在还挂着时写一次；须在把建议应用进引擎（恢复方案选项）之前调用。
+     */
+    fun captureOriginal(ascii: Boolean, schema: String) {
+        if (!originalPending) return
+        originalPending = false
+        original = EditorSessionPresentation(ascii, schema)
+    }
 
     fun completePreparation(engineAscii: Boolean, engineSchema: String) {
         // On a cold start the saved language and layout are available only after Rime is ready.

@@ -1738,6 +1738,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     }
                     
                     sessionController.updateSchemaName()
+                    // #648 冷启动第一个框就带建议语言时，进框前的真实状态（保存的方案与其语言）此刻才拿得到：
+                    // 趁恢复方案选项把建议应用进引擎之前补记，离开这个框时按它恢复。
+                    editorInputPolicy.captureOriginal(rimeEngine.isAsciiMode(), rimeEngine.getCurrentSchema())
                     // onStartInput 在部署进行中会跳过 schema 切换与选项恢复，
                     // 部署完成后这里补齐 UI 状态，保证键盘可用
                     withContext(Dispatchers.IO) { sessionController.restorePersistedSchemaOptions() }
@@ -5785,7 +5788,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         return editorInputPolicy.begin(attribute, restarting, uiState.value.isAsciiMode, uiState.value.currentSchemaId,
             addressEnglish = SettingsPreferences.getPrefsPublic(this).getBoolean(
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ADDRESS_FIELDS_ENGLISH_KEY, true),
-            hint = hint)
+            hint = hint,
+            // 冷启动引擎还没就绪：uiState 的语言还是默认值，进框前状态等引擎载入持久状态后补记。
+            engineReady = RimeEngine.isInitialized())
     }
 
     private fun clearInputState() {

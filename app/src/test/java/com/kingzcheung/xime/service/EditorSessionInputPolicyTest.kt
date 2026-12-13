@@ -449,4 +449,29 @@ class EditorSessionInputPolicyTest {
         assertEquals(EditorSessionPresentation(false, "rime_ice"), restored)
         assertFalse(session.scoped)
     }
+
+    /** #648 冷启动引擎未就绪时进的建议框：进框前状态先挂起（uiState 默认值不作数），引擎载入持久状态后补记。 */
+    @Test fun coldStartHintWaitsForTheEngineBeforeRecordingThePreHintState() {
+        val session = EditorSessionInputPolicy()
+        val answer = editor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        // 冷启动：uiState 还是默认值（非英文、空方案），此刻记的进框前状态不作数。
+        val entered = session.begin(answer, false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        assertFalse(entered.isAsciiMode)
+        assertTrue(session.scoped)
+        // 引擎就绪：刚载入的持久状态（保存的英文模式与方案）才是进框前状态，趁恢复选项前补记；补记只一次。
+        session.captureOriginal(true, "saved-layout")
+        session.captureOriginal(false, "stale-layout")
+        // 同一个框重启连接（引擎就绪后）：建议照旧生效，挂起已清。
+        assertEquals(EditorSessionPresentation(false, ""),
+            session.begin(answer, true, false, "", engineReady = true,
+                hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null)))
+        // 离开建议的框：恢复保存的英文模式与方案，而不是冷启动的默认值。
+        val left = session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "saved-layout")
+        assertTrue(left.isAsciiMode)
+        assertEquals("saved-layout", left.currentSchemaId)
+        assertEquals(true, session.engineAsciiOverride())
+        session.completePreparation(left.isAsciiMode, left.currentSchemaId)
+        assertNull(session.engineAsciiOverride())
+    }
 }
