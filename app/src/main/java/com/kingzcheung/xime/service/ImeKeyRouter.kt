@@ -1224,6 +1224,28 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             wordStart = service.candidateState.value.pendingEnglishText.isEmpty())
     }
 
+    /**
+     * 句首自动大写的预按（#682）：「首字母大写」开着、光标在句首、当前键盘打的是逐字直接上屏的字母
+     * （英文和西、德、法、意、俄语键盘）时，[XimeInputMethodService.reevaluateSentenceCapsShift] 在打字前
+     * 先把 Shift 预按成单次大写——Shift 键和键帽跟着显示大写，字母的大小写照旧走同一条 Shift 通道，
+     * 不再等打完一个字母才把它换成大写。
+     * 中文拼音（字母是编码）、英文单词方案（首字母大写进组字区，另有 [wordsSentenceCap] 一套）不预按；
+     * 韩语键盘的 Shift 是双辅音（ㄱ→ㄲ），也不按。九键、数字、符号面板上没有字母键，不按。
+     */
+    internal fun armSentenceCapsShift(): Boolean {
+        val state = service.uiState.value
+        val keyboard = service.keyboardViewModel.keyboardState.value
+        if (state.isVoiceMode ||
+            keyboard !is KeyboardLayoutState.Chinese && keyboard !is KeyboardLayoutState.English) return false
+        if (!state.isAsciiMode) {
+            val profile = state.inputProfile
+            if (!profile.typesLettersDirectly) return false
+            if (com.kingzcheung.xime.settings.LetterLanguage.of(profile.language) ==
+                com.kingzcheung.xime.settings.LetterLanguage.KOREAN) return false
+        }
+        return capitalizeEnglishHere()
+    }
+
     private fun glideCase(case: (String) -> String, start: Boolean): (String) -> String =
         if (start) { word -> case(word).replaceFirstChar(Char::uppercaseChar) } else case
 

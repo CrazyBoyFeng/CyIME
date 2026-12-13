@@ -521,6 +521,9 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         }
         _keyboardState.value = newKbState
         _syncViewState()
+        // 键盘切换（中英、面板回来）后重估句首自动大写该不该预按 Shift：切英文会重置 Shift，
+        // 紧跟着补上预按（#682），免得刚预按好又被同步用的 AsciiModeChanged 重掉。
+        reevaluateAutoCaps?.invoke()
     }
 
     fun toggleShift() {
@@ -530,6 +533,14 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     fun setShifted(shifted: Boolean) {
         shiftState.setShifted(shifted)
     }
+
+    /** 句首自动大写预按下（#682）：输入服务把 Shift 预按成单次大写，Shift 键和键帽跟着显示大写。 */
+    fun setAutoCaps(on: Boolean) {
+        shiftState.setAutoCaps(on)
+    }
+
+    /** 输入服务装的回调：键盘状态切换（切中英、面板来回、重置）后重估句首自动大写该不该预按 Shift。 */
+    internal var reevaluateAutoCaps: (() -> Unit)? = null
 
     fun beginShiftHold() = shiftState.beginHold()
     fun endShiftHold(): Boolean = shiftState.endHold()
@@ -558,6 +569,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         if (prevKb != state) {
             FileLogger.i("XimeKeyboard", "setKeyboardState: $prevKb -> $state, vs=${_viewState.value}, page=${_page.value}")
         }
+        // 同 dispatch：面板切回来后补估一次，预按的 Shift 与键盘当前状态保持一致。
+        reevaluateAutoCaps?.invoke()
     }
     
     private fun _syncViewState() {
@@ -801,6 +814,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         // 必须重新推导 viewState：否则 _viewState 停留在旧的面板/覆盖值，
         // 与 UI 实际渲染的 keyboardState 脱节，后续 AsciiModeChanged 会被误判为 panel/overlay 而跳过。
         _syncViewState()
+        // 键盘重置清了 Shift：句首自动大写的预按跟着重估一次（#682）。
+        reevaluateAutoCaps?.invoke()
     }
 
     // Clipboard operations
