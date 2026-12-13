@@ -161,4 +161,38 @@ class AutoCapsShiftKeycapTest {
         assertEquals(ShiftMode.OFF, vm.shiftMode.value)
         assertEquals("h", keycapLetter("qwerty-key:h", "h"))
     }
+
+    // ── Codex 评审补的边界：预按亮着的 Shift 上连点两下仍能双击锁定 ──
+
+    /** 句首预按亮着的 Shift 上连点两下：第二下仍是双击锁定，键帽保持大写。 */
+    @Test fun doubleTapOnArmedShiftLocksCaps() {
+        show(ascii = true)
+        rule.runOnIdle { vm.setAutoCaps(true) }
+        rule.waitForIdle()
+        assertEquals(ShiftMode.SINGLE, vm.shiftMode.value)
+        tap("shift-key")
+        assertEquals(ShiftMode.OFF, vm.shiftMode.value)
+        tap("shift-key")
+        assertEquals(ShiftMode.CAPS, vm.shiftMode.value)
+        assertEquals("H", keycapLetter("qwerty-key:h", "h"))
+        tapLetter('h')
+        assertEquals("H", typed.toString())
+        // 锁定不因打字复位：再打一个字母还是大写。
+        tapLetter('i')
+        assertEquals("HI", typed.toString())
+    }
+
+    /** 点了 Shift 打过字母再点 Shift：中间隔了打字，第二下是单点不是双击（回归）。 */
+    @Test fun typingBetweenShiftTapsDoesNotLockCaps() {
+        show(ascii = true)
+        tap("shift-key")
+        assertEquals(ShiftMode.SINGLE, vm.shiftMode.value)
+        tapLetter('h')
+        assertEquals("H", typed.toString())
+        // 打字隔断了双击：第二下是单点（OFF→SINGLE），没有锁成 CAPS。
+        tap("shift-key")
+        assertEquals(ShiftMode.SINGLE, vm.shiftMode.value)
+        tapLetter('i')
+        assertEquals("HI", typed.toString())
+    }
 }

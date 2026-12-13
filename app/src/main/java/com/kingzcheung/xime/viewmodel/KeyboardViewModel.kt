@@ -539,6 +539,12 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         shiftState.setAutoCaps(on)
     }
 
+    /** 句首预按被用户点一下取消后（#682）：兜底的输入后转换同样让位，键帽小写、打出来就是小写。 */
+    internal fun sentenceCapsDismissedByUser(): Boolean = shiftState.isSentenceCapsDismissed()
+
+    /** Shift 点按之间是否隔了打字（或键盘重置）：双击锁定手势据此判停（#682）。 */
+    internal fun shiftTapInterrupted(): Boolean = shiftState.isShiftTapInterrupted()
+
     /** 输入服务装的回调：键盘状态切换（切中英、面板来回、重置）后重估句首自动大写该不该预按 Shift。 */
     internal var reevaluateAutoCaps: (() -> Unit)? = null
 
@@ -642,6 +648,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         _keyboardState.value = saved
         savedKbStateBeforeVoice = null
         _syncViewState()
+        // 同面板回来：语音退出直接换回键盘状态，句首预按跟着重估一次（#682）。
+        reevaluateAutoCaps?.invoke()
     }
 
     /** Level 2: 进入面板（编号/符号等），可从任意页面进入 */
@@ -669,6 +677,9 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         _savedKbStateBeforePanel = null
         _page.value = KeyboardPage.Main(mainType)
         _syncViewState()
+        // 面板的 abc 回来不走 setKeyboardState（Codex P2）：句首预按的重估也在这条路上补一次——
+        // 在面板上打了句首开头符号被撤防后，回来重新点亮，兜底转换不再是唯一的大写来源。
+        reevaluateAutoCaps?.invoke()
     }
 
     fun exitPanel() = returnToTextKeyboard()

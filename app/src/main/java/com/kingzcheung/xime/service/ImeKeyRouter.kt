@@ -2061,7 +2061,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // Japanese 英数 follows 全角／半角, so full-width letters can be typed directly.
                     val fullWidthLetter = service.textCommit.isJapaneseProfile() && service.textCommit.isFullWidthPunctuation()
                     // 西、德、法、意、俄语键盘和英文同一个「首字母大写」开关（以前只有英文会自动大写）；韩文没有大小写。
-                    val autoCaps = hardwareEvent == null && !isShifted && !ExplicitLowercase.consume(key) && capitalizeEnglishHere()
+                    // 用户点一下 Shift 取消过句首预按的，这一次预按机会内兜底也让位（Codex P2，#682）：
+                    // 键帽已回小写，打出来的下一个字母就是小写，不再被这条兜底路换成大写。
+                    val autoCaps = hardwareEvent == null && !isShifted && !ExplicitLowercase.consume(key) &&
+                        capitalizeEnglishHere() && !service.keyboardViewModel.sentenceCapsDismissedByUser()
                     // 越南语 Telex：这个字母给光标前的词加声调或变音（vieet → viêt），换掉光标前的词；只是追加字母时照常往下走。
                     if (letterLanguage == com.kingzcheung.xime.settings.LetterLanguage.VIETNAMESE && !afterGlide && !fullWidthLetter) {
                         val typed = if (isShifted || autoCaps) key.uppercase().takeIf { it.length == 1 } ?: key else key.lowercase()

@@ -118,4 +118,64 @@ class KeyboardShiftStateAutoCapsTest {
         state.setAutoCaps(false)
         assertEquals(ShiftMode.OFF, state.mode.value)
     }
+
+    // ── Codex 评审补的边界（P2×4） ──
+
+    /** 句中手动点开 Single，光标挪进句首再挪走：预按不得把用户的 Single 记成自己的、撤防关掉。 */
+    @Test fun armDoesNotStealManualSingleWhenDisarmingLater() {
+        state.singleTap()
+        assertEquals(ShiftMode.SINGLE, state.mode.value)
+        state.setAutoCaps(true)   // 光标挪进句首：想预按，但 Single 已亮着，不接管
+        state.setAutoCaps(false)  // 光标挪出句首：撤防
+        assertEquals(ShiftMode.SINGLE, state.mode.value)  // 用户的单次大写还在
+        state.onCharacterTyped()
+        assertEquals(ShiftMode.OFF, state.mode.value)
+    }
+
+    /** 用户点一下取消句首预按：这一次预按机会里兜底转换也让位——键帽已回小写，下一个字母就是小写。 */
+    @Test fun userDismissalSuspendsFallbackUppercase() {
+        state.setAutoCaps(true)
+        state.singleTap()
+        assertEquals(true, state.isSentenceCapsDismissed())
+        assertEquals(ShiftMode.OFF, state.mode.value)
+        assertEquals("h", state.mode.value.applyToKey("h"))
+    }
+
+    /** 重新预按（打完句首开头符号仍句首）后：上次的取消作废，下一个字母恢复大写。 */
+    @Test fun reArmClearsUserDismissal() {
+        state.setAutoCaps(true)
+        state.singleTap()
+        state.onCharacterTyped()   // 打了句首开头符号（“），单次大写复位
+        state.setAutoCaps(true)    // 仍句首：重新预按
+        assertEquals(false, state.isSentenceCapsDismissed())
+        assertEquals("H", state.mode.value.applyToKey("h"))
+    }
+
+    /** 预按亮着的 Shift 上连点两下：点按之间没隔打字，第二下照旧双击锁定。 */
+    @Test fun doubleTapFromArmedShiftStillLocksCaps() {
+        state.setAutoCaps(true)
+        state.singleTap()   // 双击的第一下：取消预按，模式 OFF
+        assertEquals(ShiftMode.OFF, state.mode.value)
+        assertEquals(false, state.isShiftTapInterrupted())
+        state.doubleTap()   // 双击的第二下：锁定
+        assertEquals(ShiftMode.CAPS, state.mode.value)
+    }
+
+    /** 点按之间隔了打字：单次大写被消费，再点一下是单点不是双击（老保护，回归）。 */
+    @Test fun typingBetweenTapsStillBreaksDoubleTap() {
+        state.singleTap()
+        state.onCharacterTyped()
+        assertEquals(true, state.isShiftTapInterrupted())
+        state.singleTap()
+        assertEquals(ShiftMode.SINGLE, state.mode.value)  // 单点：OFF→SINGLE，没跳去 CAPS
+    }
+
+    /** 键盘重置（切中英、换输入框）也断掉双击手势。 */
+    @Test fun resetStillBreaksDoubleTapGesture() {
+        state.singleTap()
+        state.reset()
+        assertEquals(true, state.isShiftTapInterrupted())
+        state.singleTap()
+        assertEquals(ShiftMode.SINGLE, state.mode.value)
+    }
 }
