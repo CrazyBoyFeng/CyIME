@@ -234,6 +234,15 @@ internal class EditorSessionInputPolicy {
     @Synchronized fun hintAndSchema(): Pair<EditorHintLocales.Hint?, String?> = hint to schemaOverride
 
     /**
+     * #648 [EditorInputPreparation] 挑方案的手写护栏用的：[hint] 是 schedule 读的那份建议快照，
+     *  它还是不是本会话承诺的直接英文。英文建议在 ascii 模式上兑现，而手写不走 ascii——建议仍是
+     *  直接英文时承载键盘不能落回存的手写方案（Codex 评审 P2）；用户在框里自己切回中文
+     *  （[choose]）后建议虽在、直接英文的会话没了，就不再拦手写。只看这份快照与 [asciiOverride]。
+     */
+    fun hintedDirectEnglish(hint: EditorHintLocales.Hint?): Boolean =
+        hint?.language == InputLanguage.ENGLISH && asciiOverride == true
+
+    /**
      * #648 冷启动挂起的「进框前状态」在引擎就绪后补记：此刻引擎刚载入的持久状态（保存的方案与其语言）
      * 才是进框前该有的样子。只在还挂着时写一次；须在持久选项载入引擎之后、当前框建议的会话
      * （ascii override）应用进引擎之前调用（顺序收在 [captureOriginalAfterRestoringPersistedOptions]）：

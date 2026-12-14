@@ -419,6 +419,27 @@ class EditorSessionInputPolicyTest {
         assertEquals(false, session.engineAsciiOverride())
     }
 
+    /** #648 评审跟进：英文建议的承载键盘不能落回存的手写方案——建议仍是直接英文才拦，用户切回中文就不拦。 */
+    @Test fun hintedDirectEnglishGuardsTheHandwritingFallbackWhileTheHintStillApplies() {
+        val session = EditorSessionInputPolicy()
+        val english = editor(InputType.TYPE_CLASS_TEXT)
+        val hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.ENGLISH, null)
+        session.begin(english, false, false, "rime_ice", hint = hint)
+        assertTrue(session.hintedDirectEnglish(hint))
+        // 用户在框里自己切回中文（手写）：建议虽在，会话已不是直接英文，护栏不再拦手写。
+        assertTrue(session.choose(false, "handwriting"))
+        assertFalse(session.hintedDirectEnglish(hint))
+        // 语言键切回英文直接输入：又是直接英文。
+        assertTrue(session.choose(true))
+        assertTrue(session.hintedDirectEnglish(hint))
+        // 非英文的建议不置直接英文；没建议的普通框也不算。
+        val japanese = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, "japanese")
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "rime_ice", hint = japanese)
+        assertFalse(session.hintedDirectEnglish(japanese))
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 3), false, false, "rime_ice")
+        assertFalse(session.hintedDirectEnglish(null))
+    }
+
     /** #648 应用在同一个框上换了建议语言（换课、换题）：跟着换，不困在旧建议里。 */
     @Test fun changedHintLocalesOnTheSameFieldReswitchTheLanguage() {
         val session = EditorSessionInputPolicy()

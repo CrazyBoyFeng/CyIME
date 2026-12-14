@@ -49,7 +49,12 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
                 ::isHandwritingSchema) { SchemaManager.isSchemaCompiled(service, it) }
             var target = advised ?: hinted
                 ?: LanguagePreferences.nativeSchema(stored, selectable, LanguagePreferences.enabled(service))
-            if (policy.directInput && isHandwritingSchema(target)) {
+            // #648 英文建议在 ascii 模式上兑现，承载键盘不能是手写：手写不走 ascii，板子一开建议的英文
+            // 就没了（Codex 评审 P2）。建议仍是直接英文时并进这条护栏（用户在框里自己切回中文的不算，
+            // 那条路 advised 已带上用户选的方案），拿引擎当前方案替手写、没有取引擎里第一个，后面
+            // policy.scoped && !handwriting 自然换回全键盘；非英文的建议照旧——选出的方案本就是
+            // 该语言选过的，是手写就开手写。
+            if ((policy.directInput || policy.hintedDirectEnglish(hint)) && isHandwritingSchema(target)) {
                 target = engine.getCurrentSchema().takeIf { it in available } ?: available.firstOrNull() ?: return@postRimeJob
             }
             var missingHandwriting = false
