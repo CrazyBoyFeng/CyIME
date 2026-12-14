@@ -74,9 +74,15 @@ internal object EditorHintLocales {
             ?: available.firstOrNull { it != InputModes.ENGLISH && InputLanguage.forSchema(it) == language }
     }
 
-    /** 建议只对普通文本框生效：密码、数字、网址这些框的用途自己定，不给应用改语言。 */
+    /**
+     * 建议只对普通文本框生效：密码、数字、网址这些框的用途自己定，不给应用改语言。终端类框
+     * （[EditorInfoClassifier.isTerminalEditor]：TYPE_NULL、Termux「按字符输入」、Termius 会话）
+     * 照 [EditorFieldPolicy.from] 会落回 TEXT，但宿主走原始按键路径、不吃方案/ASCII 切换，
+     * 在这里显式拒掉（Codex 评审 P2）。
+     */
     internal fun applies(info: EditorInfo?): Boolean =
-        info != null && EditorFieldPolicy.from(info).kind == EditorFieldPolicy.Kind.TEXT
+        info != null && !EditorInfoClassifier.isTerminalEditor(info) &&
+            EditorFieldPolicy.from(info).kind == EditorFieldPolicy.Kind.TEXT
 
     /** 依次取建议里第一个开着也支持的语言；zh-Hant、zh-CN 都算中文，没有可用的返回 null（沿用当前语言）。 */
     internal fun firstLanguage(locales: List<Locale>, enabled: Set<InputLanguage>): InputLanguage? =
