@@ -65,6 +65,38 @@ class EditorHintLocalesTest {
         }
     }
 
+    /**
+     * 评审跟进：终端类框（TYPE_NULL、Termux「按字符输入」、Termius 会话）照 [EditorFieldPolicy.from]
+     * 会落回 TEXT——TYPE_NULL 走 fromInputType 的兜底、Termius 会话框走「密码框 + 终端」的回落——
+     * 宿主走原始按键路径、不吃方案/ASCII 切换，建议也不跟（Codex 评审 P2：
+     * Exclude terminal editors from locale hints）。
+     */
+    @Test fun hintsIgnoreTerminalEditors() {
+        fun editor(type: Int, packageName: String = "fixture.invalid", imeOptions: Int = 0) =
+            EditorInfo().apply {
+                inputType = type
+                this.packageName = packageName
+                this.imeOptions = imeOptions
+            }
+        // TYPE_NULL：不带类别位的宿主（Termux 一类）走「只发按键」模式，分类器认的终端。
+        assertFalse(EditorHintLocales.applies(editor(InputType.TYPE_NULL)))
+        // Termux「按字符输入」：VISIBLE_PASSWORD | NO_SUGGESTIONS、不带类别位，from() 落回 TEXT。
+        assertFalse(EditorHintLocales.applies(editor(
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)))
+        // Termius 会话：带类别位的可见密码框，from() 因终端身份回落 TEXT，这里要拒。
+        assertFalse(EditorHintLocales.applies(editor(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            packageName = "com.server.auditor.ssh.client",
+            imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_ENTER_ACTION)))
+        // 对照：同包不满足终端特征（登录框）时不是终端，照旧按可见密码框不跟建议——
+        // 拒的是终端身份，不是按 inputType 一刀切。
+        assertFalse(EditorHintLocales.applies(editor(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            packageName = "com.server.auditor.ssh.client")))
+        // 普通文本框照旧跟建议（回归保护）。
+        assertTrue(EditorHintLocales.applies(editor(InputType.TYPE_CLASS_TEXT)))
+    }
+
     /** 评审跟进：进框带上的方案（取自「该语言选过的」）可能已被关掉、语言还开着：不在引擎里就不当数。 */
     @Test fun advisedSchemaIsKeptOnlyWhileTheEngineStillHasIt() {
         val japanese = EditorHintLocales.Hint(InputLanguage.JAPANESE, "japanese")
