@@ -371,7 +371,7 @@ class EditorSessionInputPolicyTest {
         assertEquals("@", policy.typedLiteral("＠"))
         assertEquals(".", policy.typedLiteral("。"))
         assertEquals("\"", policy.typedLiteral("“"))
-        assertEquals(" ", policy.typedLiteral("　"))
+        assertEquals(" ", policy.typedLiteral("\u3000"))
         assertTrue(policy.typedLiteral("a中").isEmpty())
         assertTrue(policy.typedLiteral("\n").isEmpty())
     }
