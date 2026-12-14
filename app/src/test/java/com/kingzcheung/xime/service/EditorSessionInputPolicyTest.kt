@@ -525,6 +525,32 @@ class EditorSessionInputPolicyTest {
         assertFalse(session.scoped)
     }
 
+    /** #648 评审跟进：旧准备的 ignoreHint 与新框的 begin() 真并发时也不能清掉刚换上的建议——
+     *  归属核对与清除在锁内整段做完，任何交错下新框的建议都得原样在。 */
+    @Test fun concurrentIgnoreHintNeverTearsDownTheHintBeginJustInstalled() {
+        repeat(500) {
+            val session = EditorSessionInputPolicy()
+            val answer = editor(InputType.TYPE_CLASS_TEXT)
+            val staleHint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null)
+            session.begin(answer, false, false, "rime_ice", hint = staleHint)
+            val freshHint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean")
+            // rime 任务线程拿旧快照来作废（staleHint），主线程同一时刻进带可行建议的新框。
+            val barrier = java.util.concurrent.CyclicBarrier(2)
+            val stalePreparation = Thread {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                session.ignoreHint(staleHint)
+            }
+            stalePreparation.start()
+            barrier.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "rime_ice", hint = freshHint)
+            stalePreparation.join()
+            // 无论哪个先做：旧快照要么先清后被新建议盖过，要么核对时发现已换直接让路。
+            assertEquals(com.kingzcheung.xime.settings.InputLanguage.KOREAN, session.hint?.language)
+            assertEquals("korean", session.schemaOverride)
+            assertTrue(session.scoped)
+        }
+    }
+
     /** #648 冷启动挂起的进框前状态：建议被丢弃时一并作废，不再补记。 */
     @Test fun droppedHintDiscardsItsPendingColdStartCapture() {
         val session = EditorSessionInputPolicy()
