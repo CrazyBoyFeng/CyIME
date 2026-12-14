@@ -622,4 +622,81 @@ class EditorSessionInputPolicyTest {
         assertEquals("saved-layout", left.currentSchemaId)
         assertEquals(true, session.engineAsciiOverride())
     }
+
+    /** #648 评审跟进：补记收尾后、就绪线（persistedStateRestored）发布前的恢复窗口里换进另一个
+     *  带建议的框——不重新挂起（第二次补记不会来），沿用刚补记的基线，离框恢复保存的会话。 */
+    @Test fun switchingHintedFieldsInTheRestoreWindowKeepsTheSettledPreHintState() {
+        val session = EditorSessionInputPolicy()
+        val answer = editor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        // 冷启动第一个框带日文建议：引擎没就绪，进框前状态挂起等补记。
+        session.begin(answer, false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        // 恢复路径前一半：持久状态已载入，补记收尾，记下保存的英文会话。
+        session.captureOriginal(true, "saved-layout")
+        // 恢复路径后一半（就绪线还没发布，engineReady 还是 false）：换进另一个带建议的框，
+        // 不重新挂起、不清刚补记的基线。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean"))
+        // 离开第二个建议框：恢复补记到的保存会话（英文、saved-layout），不是建议自己的会话。
+        val left = session.begin(editor(InputType.TYPE_CLASS_TEXT, 3), false, false, "korean")
+        assertTrue(left.isAsciiMode)
+        assertEquals("saved-layout", left.currentSchemaId)
+        assertEquals(true, session.engineAsciiOverride())
+    }
+
+    /** #648 评审跟进：就绪前挪去普通框（补记只消费挂起、不写 original）后，恢复窗口里再换进
+     *  带建议的框——进框前基线拿补记刚记下的持久会话兜底，不拿还没同步的冷启动默认值凑数。 */
+    @Test fun hintEnteredAfterAPlainFieldMoveInTheRestoreWindowSettlesOnThePersistedSession() {
+        val session = EditorSessionInputPolicy()
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        // 引擎仍未就绪，焦点挪去普通框：挂起保持，补记收尾时焦点不在建议框、不写 original。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "", engineReady = false)
+        session.captureOriginal(true, "saved-layout")
+        // 恢复窗口里换进带建议的框：uiState 还是默认值，基线用刚载入的持久会话，不重新挂起。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 3), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean"))
+        // 离开建议框：恢复保存的英文会话，不是冷启动默认值，也不是建议自己的会话。
+        val left = session.begin(editor(InputType.TYPE_CLASS_TEXT, 4), false, false, "korean")
+        assertTrue(left.isAsciiMode)
+        assertEquals("saved-layout", left.currentSchemaId)
+        assertEquals(true, session.engineAsciiOverride())
+    }
+
+    /** #648 评审跟进：就绪线发布后补记兜底值作废——普通框里手动换过语言再进建议框，
+     *  进框前状态按当前真实状态记，不被上一轮补记的持久会话顶掉。 */
+    @Test fun settledFallbackExpiresOnceTheEngineReportsReady() {
+        val session = EditorSessionInputPolicy()
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        session.captureOriginal(true, "saved-layout")
+        // 就绪线发布：离开建议框按补记恢复；兜底值从此作废。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "", engineReady = true)
+        // 普通框里手动切到别的语言（uiState 已同步），再进带建议的框。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 3), false, false, "manually-chosen", engineReady = true,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean"))
+        val left = session.begin(editor(InputType.TYPE_CLASS_TEXT, 4), false, false, "korean")
+        assertEquals("manually-chosen", left.currentSchemaId)
+        assertFalse(left.isAsciiMode)
+        assertEquals(false, session.engineAsciiOverride())
+    }
+
+    /** #648 评审跟进：引擎重启一轮持久状态重载（导出、恢复备份）——兜底值作废，重载完成前
+     *  换进带建议的框重新挂起，补记按这一轮刚载入的持久会话取值，不沿用上一轮的旧基线。 */
+    @Test fun restartedPersistedRestoreCapturesTheNewlyLoadedSession() {
+        val session = EditorSessionInputPolicy()
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        session.captureOriginal(true, "saved-layout")
+        // 引擎重启、新一轮恢复开始：上一轮补记的兜底值作废。
+        session.restartPersistedStateRestore()
+        // 重载完成前（就绪线未发布）换进带建议的框：按未就绪对待，重新挂起等这一轮补记。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean"))
+        session.captureOriginal(false, "reloaded-layout")
+        val left = session.begin(editor(InputType.TYPE_CLASS_TEXT, 3), false, false, "korean", engineReady = true)
+        assertFalse(left.isAsciiMode)
+        assertEquals("reloaded-layout", left.currentSchemaId)
+        assertEquals(false, session.engineAsciiOverride())
+    }
 }
