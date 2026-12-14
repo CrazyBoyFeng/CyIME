@@ -139,8 +139,15 @@ internal class EditorSessionInputPolicy {
     @Volatile var hint: EditorHintLocales.Hint? = null; private set
     @Volatile private var restoreAscii: Boolean? = null
     /** #648 冷启动带建议进的框挂起的「进框前状态」：还等着引擎就绪补记时为真（[begin] 的 engineReady 参数）。
-     *  引擎就绪前换框、宿主摘掉建议都不清它，直到 [captureOriginal] 补记或 [ignoreHint] 作废。 */
+     *  引擎就绪前换框、宿主摘掉建议都不清它，直到 [captureOriginal] 补记或 [ignoreHint] 作废；
+     *  这轮挂起已被 [captureOriginal] 收尾过（[settledOriginal] 已记）就不再重新挂起——第二次补记不会来
+     *  （Codex 评审 P2）。 */
     private var originalPending = false
+    /** #648 [captureOriginal] 补记收尾时引擎刚载入的持久会话（保存的方案与其语言）：补记已收尾、
+     *  就绪线还没发布的恢复窗口里换进带建议的框，真实的进框前状态不重新挂起等第二次补记（那次
+     *  不会来），拿它兜底，也不拿还没同步的 uiState 默认值凑数。就绪线发布后的第一次 [begin]
+     *  （engineReady=true）或引擎重启新一轮恢复（[restartPersistedStateRestore]）作废。 */
+    private var settledOriginal: EditorSessionPresentation? = null
     /** Search-or-address bars, and email/URL fields when 「网址、邮箱框自动切英文」 is off, keep the current language. */
     @Volatile private var keepsLanguage = false
     private var original: EditorSessionPresentation? = null
@@ -171,8 +178,14 @@ internal class EditorSessionInputPolicy {
             editorIdentity = identity
             return EditorSessionPresentation(asciiOverride ?: currentAscii, schemaOverride ?: currentSchema)
         }
+        // 就绪线已发布：进框前状态直接拿 uiState 的真实值记，补记收尾留下的兜底值用完作废——
+        // 不作废会把过期基线顶进就绪后的场景（普通框里手动换过语言再进建议框，Codex 评审 P2）。
+        if (engineReady) settledOriginal = null
         val wasSessionScoped = field.scoped || this.hint != null
-        val previous = original ?: EditorSessionPresentation(currentAscii, currentSchema)
+        // #648 补记已收尾、就绪线还没发布的恢复窗口里换框：uiState 还是冷启动默认值，
+        // 补记刚记下的持久会话才是真实的进框前状态，previous 在 original 为空时拿它兜底——
+        // 就绪前挪去了普通框、补记只消费没写 original 的场景尤其别拿默认值凑数（Codex 评审 P2）。
+        val previous = original ?: settledOriginal ?: EditorSessionPresentation(currentAscii, currentSchema)
         field = next
         editorIdentity = identity
         schemaOverride = hint?.schemaId
@@ -183,7 +196,10 @@ internal class EditorSessionInputPolicy {
         // 引擎就绪前换框或宿主摘掉建议也不清这个挂起标记：真实的进框前状态仍没载入，补记不了，继续挂着，
         // 等引擎就绪时 [captureOriginal] 收尾。挂起期间 previous 全是临时值：离框要恢复的值（restoreAscii）、
         // 搜索/网址框沿用的语言都无从记起，一律保持空，引擎就绪后自然停在刚载入的持久状态上。
-        originalPending = !engineReady && (originalPending || hint != null)
+        // 例外：这轮挂起已被 [captureOriginal] 收尾过（[settledOriginal] 已记）就不重新挂起——
+        // 第二次补记不会来，重新挂起只会把刚补记的基线清掉，离框就按建议自己的会话恢复成建议的语言了
+        // （Codex 评审 P2：Avoid re-pending a snapshot after it has been captured）。
+        originalPending = !engineReady && settledOriginal == null && (originalPending || hint != null)
         asciiOverride = when {
             !next.scoped -> when {
                 // #648 建议英文：进框就给英文直接输入；建议别的语言：不带英文模式。
@@ -224,12 +240,26 @@ internal class EditorSessionInputPolicy {
      * 载入前引擎还停在刚切完方案的 native 默认值，盖完建议记录的又是建议自己的会话，都不是
      * 进框前的样子（Codex 评审 P2）。
      * 焦点已离开建议框（就绪前挪去了普通框、或宿主摘掉了建议）时只消费挂起、不写 original：
-     * 普通会话本来不带它，刚载入的持久状态就是该停的模式，硬写反而把过期基线带进后续进框。
+     * 普通会话本来不带它，刚载入的持久状态就是该停的模式，硬写反而把过期基线带进后续进框；
+     * 但刚载入的持久会话仍要记进 [settledOriginal] 兜底，恢复窗口里换框的 [begin] 用（Codex 评审 P2）。
      */
     @Synchronized fun captureOriginal(ascii: Boolean, schema: String) {
         if (!originalPending) return
         originalPending = false
-        if (scoped) original = EditorSessionPresentation(ascii, schema)
+        // 刚载入的持久会话记作兜底：补记收尾后、就绪线发布前的恢复窗口里换进带建议的框，
+        // [begin] 拿它当真实的进框前状态，不重新挂起、不拿没同步的默认值凑数（Codex 评审 P2）。
+        settledOriginal = EditorSessionPresentation(ascii, schema)
+        if (scoped) original = settledOriginal
+    }
+
+    /**
+     * 引擎重启一轮持久状态重载（导出、恢复备份后 XimeInputMethodService.initRimeEngine 重跑）：
+     * 上一轮补记的兜底值作废，重载完成前按未就绪对待，带建议的框重新走挂起补记，等这一轮
+     * 恢复时 [captureOriginal] 记新载入的持久会话，不沿用上一轮恢复完的旧基线。
+     * 服务在把 persistedStateRestored 清零处一并调用。
+     */
+    @Synchronized fun restartPersistedStateRestore() {
+        settledOriginal = null
     }
 
     /**

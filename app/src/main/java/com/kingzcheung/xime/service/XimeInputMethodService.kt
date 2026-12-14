@@ -1635,8 +1635,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private fun initRimeEngine(languagesOnly: Boolean = false) {
         if (rimeInitializationJob?.isActive == true) return
         // 重跑一遍恢复：导出、恢复备份重启过引擎，保存的方案可能已变；重载完成前按未就绪对待，
-        // 让带建议的框重新走挂起补记，不沿用上次恢复完的旧基线。
+        // 让带建议的框重新走挂起补记，不沿用上次恢复完的旧基线（上一轮补记的兜底值一并作废）。
         persistedStateRestored = false
+        editorInputPolicy.restartPersistedStateRestore()
         val quiet = languagesOnly && RimeEngine.isInitialized() && SettingsPreferences.isDeploymentDone(this)
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val engineResident = RimeEngine.isInitialized()
