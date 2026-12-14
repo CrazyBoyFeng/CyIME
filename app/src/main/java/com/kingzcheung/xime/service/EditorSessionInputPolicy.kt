@@ -223,9 +223,12 @@ internal class EditorSessionInputPolicy {
      * 会话回到普通文本框（不算域、不强关英文、不记 original），连挂起的补记一并作废。
      * 由 [EditorInputPreparation] 在引擎就绪、确认挑不出方案时调用；英文建议靠 ascii_mode 就能
      * 兑现，不在此列。
+     * 只作废 [owned] 这一份（调用方核对时记下的快照）：核对那段要读偏好，期间可能又进了新
+     * 输入框、[begin] 已换上它的建议；换了就归新框自己的准备管，这里不动——旧结果把新框还
+     * 兑现得了的建议清掉，新框排上的准备就只好用保存的方案了。
      */
-    fun ignoreHint() {
-        if (hint == null) return
+    fun ignoreHint(owned: EditorHintLocales.Hint?) {
+        if (hint !== owned) return
         hint = null
         schemaOverride = null
         asciiOverride = null

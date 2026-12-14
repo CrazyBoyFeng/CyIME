@@ -30,13 +30,15 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
             val policy = service.editorInputPolicy
             // #648 建议的语言：进框带上的方案可能已被关掉（语言还开着、方案关了），不在引擎里就不当数重挑，
             // 免得引擎拒绝后整个准备停摆；冷启动方案表还没读好、只有语言时也在下面补齐具体方案。
-            val advised = EditorHintLocales.advisedSchemaOverride(policy.schemaOverride, policy.hint, available)
-            val hinted = hintSchema(policy.hint, available)
+            // 建议只读一次快照用到底：挑方案要读偏好，期间可能又进新输入框、begin 换上它的建议，
+            // 几处各读各的会把新框的建议算到旧框头上；作废也只作废快照这份，见 [EditorSessionInputPolicy.ignoreHint]。
+            val hint = policy.hint
+            val advised = EditorHintLocales.advisedSchemaOverride(policy.schemaOverride, hint, available)
+            val hinted = hintSchema(hint, available)
             // #648 建议的语言一个可用方案都挑不出来（语言开着、方案全关了）：兑现不了就当作没建议，
             // 不算会话域、不强关英文，照普通文本框准备；英文建议靠 ascii_mode 就能兑现，不在此列。
-            val hintedLanguage = policy.hint?.language
-            if (hintedLanguage != null && hintedLanguage != InputLanguage.ENGLISH && advised == null && hinted == null) {
-                policy.ignoreHint()
+            if (hint != null && hint.language != InputLanguage.ENGLISH && advised == null && hinted == null) {
+                policy.ignoreHint(hint)
             }
             // 横竖屏分开记布局：这个方向记的条目（横屏 26 键、竖屏九键），关着时就是 saved。
             val stored = if (policy.scoped) saved
