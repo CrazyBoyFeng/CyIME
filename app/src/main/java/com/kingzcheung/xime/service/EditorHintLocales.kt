@@ -4,7 +4,9 @@ import android.content.Context
 import android.view.inputmethod.EditorInfo
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.InputModes
+import com.kingzcheung.xime.settings.InputProfileSelection
 import com.kingzcheung.xime.settings.LanguagePreferences
+import com.kingzcheung.xime.settings.SchemaInfo
 import java.util.Locale
 
 /**
@@ -46,6 +48,21 @@ internal object EditorHintLocales {
      */
     internal fun advisedSchemaOverride(override: String?, hint: Hint?, available: List<String>): String? =
         override?.takeIf { schema -> hint?.schemaId != schema || schema in available }
+
+    /**
+     * 冷启动只有语言、方案表未就绪时补齐的具体方案（[resolve] 没带上方案的那些建议）：选法和语言键
+     * 一样，该语言选过的方案优先，再引擎里有的。只挑引擎还认的条目——方案表（uiState.schemas）可能
+     * 落后于引擎（initRimeEngine 异步刷新列表、本框的准备先排上），刚关掉的方案还留在表里时照旧挑，
+     * 会把 [advisedSchemaOverride] 拦下的那只又挑回来，引擎拒绝、整个准备停摆（Codex 评审 P2）。
+     * 英文不在这里挑：建议英文是 ascii 直接输入，不换 Rime 方案。
+     */
+    internal fun hintedSchema(language: InputLanguage, entries: List<SchemaInfo>, rememberedId: String?,
+        currentId: String?, available: List<String>): String? {
+        if (language == InputLanguage.ENGLISH) return null
+        val engineEntries = entries.filter { it.schemaId in available }
+        return InputProfileSelection.preferred(engineEntries, language, rememberedId, currentId)?.schemaId
+            ?: available.firstOrNull { it != InputModes.ENGLISH && InputLanguage.forSchema(it) == language }
+    }
 
     /** 建议只对普通文本框生效：密码、数字、网址这些框的用途自己定，不给应用改语言。 */
     internal fun applies(info: EditorInfo?): Boolean =

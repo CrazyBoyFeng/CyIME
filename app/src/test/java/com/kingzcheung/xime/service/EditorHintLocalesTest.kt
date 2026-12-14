@@ -3,16 +3,28 @@ package com.kingzcheung.xime.service
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import com.kingzcheung.xime.settings.InputLanguage
+import com.kingzcheung.xime.settings.InputProfiles
+import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.SchemaInfo
 import java.util.Locale
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** #648 建议语言（imeHintLocales）的匹配：第一个开着也能用的语言才算数，zh-Hant、zh-CN 都算中文。 */
 class EditorHintLocalesTest {
     private val enabled = setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.JAPANESE)
+
+    @Before fun initialBindings() { resetBindings() }
+    @After fun resetBindings() {
+        KeysConfigHelper.clearSchemaBindingsForTest()
+        InputProfiles.updateInstalled(emptyList())
+    }
+    private fun entry(id: String) = SchemaInfo(id, id, "", "", "")
 
     @Test fun firstUsableLanguageInTheListWins() {
         assertEquals(InputLanguage.JAPANESE, EditorHintLocales.firstLanguage(
@@ -68,5 +80,25 @@ class EditorHintLocalesTest {
         // 冷启动只有语言时：建议没带方案，用户也没换过，引擎里有什么另由 hintSchema 挑。
         assertNull(EditorHintLocales.advisedSchemaOverride(null,
             EditorHintLocales.Hint(InputLanguage.JAPANESE, null), listOf("rime_ice")))
+    }
+
+    /** 评审跟进：方案表可能落后于引擎（刚关掉的方案还留在表里）：只挑引擎还认的条目，别把拦下的又挑回来。 */
+    @Test fun hintedSchemaSkipsEntriesTheEngineNoLongerHas() {
+        val entries = listOf("rime_ice", "wubi86").map(::entry)
+        // 选过的 wubi86 刚被关掉：advisedSchemaOverride 已把它拦下，这里不能再从滞后的方案表把它挑回来。
+        assertEquals("rime_ice", EditorHintLocales.hintedSchema(InputLanguage.CHINESE, entries,
+            rememberedId = "wubi86", currentId = "rime_ice", available = listOf("rime_ice")))
+        // 选过、当前的都不在引擎里：挑引擎里剩下的，不落回被关掉的。
+        assertEquals("rime_ice", EditorHintLocales.hintedSchema(InputLanguage.CHINESE, entries,
+            rememberedId = "wubi86", currentId = "stroke", available = listOf("rime_ice")))
+        // 方案表没滞后时照旧：该语言选过的优先。
+        assertEquals("wubi86", EditorHintLocales.hintedSchema(InputLanguage.CHINESE, entries,
+            rememberedId = "wubi86", currentId = "rime_ice", available = listOf("rime_ice", "wubi86")))
+        // 引擎里该语言一个都没有（语言开着、方案全关了）：挑不出，交回调用方当作没建议。
+        assertNull(EditorHintLocales.hintedSchema(InputLanguage.CHINESE, entries,
+            rememberedId = "wubi86", currentId = "wubi86", available = listOf("japanese")))
+        // 英文建议不在这里挑方案：ascii 直接输入，不换 Rime 方案。
+        assertNull(EditorHintLocales.hintedSchema(InputLanguage.ENGLISH, entries,
+            rememberedId = "rime_ice", currentId = "rime_ice", available = listOf("rime_ice")))
     }
 }

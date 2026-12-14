@@ -4,7 +4,6 @@ import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.EnglishSchemes
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.InputModes
-import com.kingzcheung.xime.settings.InputProfileSelection
 import com.kingzcheung.xime.settings.LanguagePreferences
 import com.kingzcheung.xime.settings.LeaveEnglishOnOpen
 import com.kingzcheung.xime.settings.OrientationLayouts
@@ -132,15 +131,14 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
     /**
      * #648 建议语言的方案：进框时方案表已读好就在 [EditorHintLocales.resolve] 里带上（schemaOverride）；
      * 冷启动方案表还是空的、只有语言时在这里解析，选法和语言键一样：该语言选过的方案优先，再引擎里有的。
-     * 选过的方案被关掉时由 [EditorHintLocales.advisedSchemaOverride] 拦下，这里重新选。
+     * 选过的方案被关掉时由 [EditorHintLocales.advisedSchemaOverride] 拦下，这里重新选；挑时只用
+     * 引擎还认的条目（方案表可能落后于引擎），见 [EditorHintLocales.hintedSchema]。
      */
     private fun hintSchema(hint: EditorHintLocales.Hint?, available: List<String>): String? {
         val language = hint?.language ?: return null
         if (language == InputLanguage.ENGLISH) return null
-        val entries = InputModes.available(service.uiState.value.schemas)
-        return InputProfileSelection.preferred(entries, language,
-            InputModes.selectedProfiles(service)[language], service.rimeEngine.getCurrentSchema())?.schemaId
-            ?: available.firstOrNull { it != InputModes.ENGLISH && InputLanguage.forSchema(it) == language }
+        return EditorHintLocales.hintedSchema(language, InputModes.available(service.uiState.value.schemas),
+            InputModes.selectedProfiles(service)[language], service.rimeEngine.getCurrentSchema(), available)
     }
 
     /**
