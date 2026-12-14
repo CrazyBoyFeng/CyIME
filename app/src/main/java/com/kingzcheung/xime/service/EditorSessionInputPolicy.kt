@@ -124,6 +124,13 @@ internal data class EditorFieldPolicy(
 
 internal data class EditorSessionPresentation(val isAsciiMode: Boolean, val currentSchemaId: String)
 
+/**
+ * 字段会话的约束与语言，主线程与 Rime 任务线程都会来碰：[begin]（onStartInput）、[choose]（语言键）、
+ * [captureOriginal]（引擎就绪回调）、[completePreparation]（准备收尾）在主线程，[ignoreHint] 在
+ * Rime 任务线程（[EditorInputPreparation] 经 postRimeJob）。单字段读靠 @Volatile；跨字段的核对
+ * 与改动一律 @Synchronized 成一个原子步——不然 [begin] 换上新建议的瞬间、旧准备正好过了
+ * [ignoreHint] 的归属核对，就会把新框的建议连着方案状态一起清掉（Codex 评审 P2）。
+ */
 internal class EditorSessionInputPolicy {
     @Volatile var field = EditorFieldPolicy(); private set
     @Volatile var asciiOverride: Boolean? = null; private set
@@ -144,7 +151,7 @@ internal class EditorSessionInputPolicy {
     val locksNativeInput: Boolean get() = this.field.locksNativeInput
     val directInput: Boolean get() = this.field.scoped && this.field.kind != EditorFieldPolicy.Kind.SEARCH_OR_ADDRESS && asciiOverride == true
 
-    fun begin(info: EditorInfo?, restarting: Boolean, currentAscii: Boolean, currentSchema: String,
+    @Synchronized fun begin(info: EditorInfo?, restarting: Boolean, currentAscii: Boolean, currentSchema: String,
         addressEnglish: Boolean = true,
         // #648 应用建议的语言（imeHintLocales）：服务在 onStartInput 里解析好传进来（XimeInputMethodService），
         // 不在参数默认值里隐式解析，也不用全局注册的上下文。
@@ -194,7 +201,7 @@ internal class EditorSessionInputPolicy {
     }
 
     /** Explicit internationalized email/URL input is allowed, and remains local to this field. */
-    fun choose(ascii: Boolean, schema: String? = null): Boolean {
+    @Synchronized fun choose(ascii: Boolean, schema: String? = null): Boolean {
         if (locksNativeInput && !ascii) return false
         if (scoped) {
             asciiOverride = ascii
@@ -206,13 +213,17 @@ internal class EditorSessionInputPolicy {
 
     fun engineAsciiOverride(): Boolean? = asciiOverride ?: restoreAscii
 
+    /** 建议和它带的方案成对读一次（[EditorInputPreparation] 的核对与挑方案用）：[begin] 换框时
+     *  两个一起换，分两处各读各的会把旧框带上的方案配到新框的建议上，重挑就挑错了。 */
+    @Synchronized fun hintAndSchema(): Pair<EditorHintLocales.Hint?, String?> = hint to schemaOverride
+
     /**
      * #648 冷启动挂起的「进框前状态」在引擎就绪后补记：此刻引擎刚载入的持久状态（保存的方案与其语言）
      * 才是进框前该有的样子。只在还挂着时写一次；须在把建议应用进引擎（恢复方案选项）之前调用。
      * 焦点已离开建议框（就绪前挪去了普通框、或宿主摘掉了建议）时只消费挂起、不写 original：
      * 普通会话本来不带它，刚载入的持久状态就是该停的模式，硬写反而把过期基线带进后续进框。
      */
-    fun captureOriginal(ascii: Boolean, schema: String) {
+    @Synchronized fun captureOriginal(ascii: Boolean, schema: String) {
         if (!originalPending) return
         originalPending = false
         if (scoped) original = EditorSessionPresentation(ascii, schema)
@@ -225,9 +236,11 @@ internal class EditorSessionInputPolicy {
      * 兑现，不在此列。
      * 只作废 [owned] 这一份（调用方核对时记下的快照）：核对那段要读偏好，期间可能又进了新
      * 输入框、[begin] 已换上它的建议；换了就归新框自己的准备管，这里不动——旧结果把新框还
-     * 兑现得了的建议清掉，新框排上的准备就只好用保存的方案了。
+     * 兑现得了的建议清掉，新框排上的准备就只好用保存的方案了。核对与清除在 @Synchronized
+     * 里一步完成：[begin] 装新建议也持同一把锁，两个动作互斥，不存在「核对过了、清除还没
+     * 落地、新建议又装上」的中间态（Codex 评审 P2）。
      */
-    fun ignoreHint(owned: EditorHintLocales.Hint?) {
+    @Synchronized fun ignoreHint(owned: EditorHintLocales.Hint?) {
         if (hint !== owned) return
         hint = null
         schemaOverride = null
@@ -236,7 +249,7 @@ internal class EditorSessionInputPolicy {
         originalPending = false
     }
 
-    fun completePreparation(engineAscii: Boolean, engineSchema: String) {
+    @Synchronized fun completePreparation(engineAscii: Boolean, engineSchema: String) {
         // On a cold start the saved language and layout are available only after Rime is ready.
         if (keepsLanguage && asciiOverride == null)
             original = EditorSessionPresentation(engineAscii, engineSchema)

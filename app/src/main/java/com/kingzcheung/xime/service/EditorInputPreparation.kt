@@ -32,8 +32,10 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
             // 免得引擎拒绝后整个准备停摆；冷启动方案表还没读好、只有语言时也在下面补齐具体方案。
             // 建议只读一次快照用到底：挑方案要读偏好，期间可能又进新输入框、begin 换上它的建议，
             // 几处各读各的会把新框的建议算到旧框头上；作废也只作废快照这份，见 [EditorSessionInputPolicy.ignoreHint]。
-            val hint = policy.hint
-            val advised = EditorHintLocales.advisedSchemaOverride(policy.schemaOverride, hint, available)
+            // 建议和它带的方案成对读：begin() 换框时两者一起换，分两处各读各的会把旧框带上的方案
+            // 配到新框的建议上，重挑就挑错了（begin/ignoreHint 都持同一把锁，快照读也进锁）。
+            val (hint, hintedSchema) = policy.hintAndSchema()
+            val advised = EditorHintLocales.advisedSchemaOverride(hintedSchema, hint, available)
             val hinted = hintSchema(hint, available)
             // #648 建议的语言一个可用方案都挑不出来（语言开着、方案全关了）：兑现不了就当作没建议，
             // 不算会话域、不强关英文，照普通文本框准备；英文建议靠 ascii_mode 就能兑现，不在此列。
