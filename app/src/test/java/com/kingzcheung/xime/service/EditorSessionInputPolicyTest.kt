@@ -371,7 +371,7 @@ class EditorSessionInputPolicyTest {
         assertEquals("@", policy.typedLiteral("＠"))
         assertEquals(".", policy.typedLiteral("。"))
         assertEquals("\"", policy.typedLiteral("“"))
-        assertEquals(" ", policy.typedLiteral("\u3000"))
+        assertEquals(" ", policy.typedLiteral("　"))
         assertTrue(policy.typedLiteral("a中").isEmpty())
         assertTrue(policy.typedLiteral("\n").isEmpty())
     }
@@ -485,7 +485,7 @@ class EditorSessionInputPolicyTest {
         assertTrue(session.scoped)
         assertEquals(false, session.engineAsciiOverride())
         // 准备时发现兑现不了：整个会话回到普通文本框，不再强关英文（引擎保持原样）。
-        session.ignoreHint()
+        session.ignoreHint(session.hint)
         assertNull(session.hint)
         assertNull(session.schemaOverride)
         assertNull(session.asciiOverride)
@@ -499,9 +499,30 @@ class EditorSessionInputPolicyTest {
         // 再丢一次不作数（本来就没建议了）。
         session.begin(answer, false, true, "rime_ice",
             hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
-        session.ignoreHint()
-        session.ignoreHint()
+        session.ignoreHint(session.hint)
+        session.ignoreHint(session.hint)
         assertNull(session.hint)
+    }
+
+    /** #648 评审跟进：核对建议期间换框的竞态——旧准备只作废自己核对的那份快照，不清 begin 已换上的新框建议。 */
+    @Test fun staleIgnoreHintDoesNotClearANewerFieldsHint() {
+        val session = EditorSessionInputPolicy()
+        val answer = editor(InputType.TYPE_CLASS_TEXT)
+        val staleHint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null)
+        session.begin(answer, false, false, "rime_ice", hint = staleHint)
+        // 引擎线程还在核对这个挑不出方案的建议，焦点已进了带可行建议的新框：主线程 begin 已换上新建议。
+        session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "rime_ice",
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean"))
+        // 旧准备拿旧快照来作废：新框的建议、带上的方案、进框前状态都还是新框自己的，不动。
+        session.ignoreHint(staleHint)
+        assertEquals(com.kingzcheung.xime.settings.InputLanguage.KOREAN, session.hint?.language)
+        assertEquals("korean", session.schemaOverride)
+        assertTrue(session.scoped)
+        // 新框自己的准备来作废自己那份（它也确认兑现不了）时才清得动。
+        session.ignoreHint(session.hint)
+        assertNull(session.hint)
+        assertNull(session.schemaOverride)
+        assertFalse(session.scoped)
     }
 
     /** #648 冷启动挂起的进框前状态：建议被丢弃时一并作废，不再补记。 */
@@ -509,7 +530,7 @@ class EditorSessionInputPolicyTest {
         val session = EditorSessionInputPolicy()
         session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", engineReady = false,
             hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
-        session.ignoreHint()
+        session.ignoreHint(session.hint)
         // 补记作废：离开时不按已丢弃的建议恢复，按当前真实状态走。
         session.captureOriginal(true, "saved-layout")
         assertEquals(EditorSessionPresentation(false, "current"),
