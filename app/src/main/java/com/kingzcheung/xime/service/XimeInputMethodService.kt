@@ -1619,10 +1619,24 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     private var rimeInitializationJob: kotlinx.coroutines.Job? = null
 
+    /**
+     * #648 持久状态（保存的方案与其语言、英文会话）恢复完成了吗：[initRimeEngine] 的恢复路径
+     * （切回保存的方案 → [EditorSessionInputPolicy.captureOriginal] 补记 → 恢复方案选项 →
+     * 同步 uiState）末尾置位，重跑前清零。[beginEditorField] 的 engineReady 传它，不传
+     * RimeEngine.isInitialized()——native 初始化完成（RimeEngine.kt:566 翻转）不等于持久状态
+     * 载入完毕：中间 uiState 还是默认值，带建议的框这时进来，begin() 会把默认值记成进框前
+     * 状态、挂起又没挂上，captureOriginal() 空跑，离开建议框就按默认值恢复，保存的英文会话
+     * 被顶掉（Codex 评审 P2）。
+     */
+    @Volatile private var persistedStateRestored = false
+
     /** [languagesOnly]：设置里只改了启用的语言。方案已部署好时静默刷新语言列表，不弹「正在准备」遮罩；
      * 真要部署（新开的语言带方案）时由 prepareAutomatically 报出在准备哪种语言。 */
     private fun initRimeEngine(languagesOnly: Boolean = false) {
         if (rimeInitializationJob?.isActive == true) return
+        // 重跑一遍恢复：导出、恢复备份重启过引擎，保存的方案可能已变；重载完成前按未就绪对待，
+        // 让带建议的框重新走挂起补记，不沿用上次恢复完的旧基线。
+        persistedStateRestored = false
         val quiet = languagesOnly && RimeEngine.isInitialized() && SettingsPreferences.isDeploymentDone(this)
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val engineResident = RimeEngine.isInitialized()
@@ -1747,6 +1761,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     withContext(Dispatchers.IO) { sessionController.restorePersistedSchemaOptions() }
                     val ascii = editorInputPolicy.engineAsciiOverride() ?: rimeEngine.isAsciiMode()
                     uiState.value = uiState.value.copy(isAsciiMode = ascii)
+                    // 持久状态此刻载入完毕、同步进 uiState：此后进框 begin() 才把 uiState 当真实的
+                    // 进框前状态记（[beginEditorField] 的 engineReady 读这标记），不再挂起补记。
+                    persistedStateRestored = true
                     keyboardViewModel.dispatch(com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(
                         ascii, rimeEngine.getCurrentSchema()))
                     updateUI()
@@ -5791,7 +5808,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ADDRESS_FIELDS_ENGLISH_KEY, true),
             hint = hint,
             // 冷启动引擎还没就绪：uiState 的语言还是默认值，进框前状态等引擎载入持久状态后补记。
-            engineReady = RimeEngine.isInitialized())
+            // 就绪线是持久状态恢复完成（persistedStateRestored），不是 native 初始化完成：
+            // isInitialized 翻转（RimeEngine.kt:566）早于保存的方案与英文会话载入、同步进 uiState，
+            // 中间进框会把默认值记成进框前状态、挂起又没挂上，captureOriginal() 空跑（Codex 评审 P2）。
+            engineReady = persistedStateRestored)
     }
 
     private fun clearInputState() {
