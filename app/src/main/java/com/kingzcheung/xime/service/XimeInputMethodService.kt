@@ -1752,13 +1752,21 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     }
                     
                     sessionController.updateSchemaName()
-                    // #648 冷启动第一个框就带建议语言时，进框前的真实状态（保存的方案与其语言）此刻才拿得到：
-                    // 趁恢复方案选项把建议应用进引擎之前补记，离开这个框时按它恢复。就绪前焦点挪去了
-                    // 普通框、或宿主摘掉了建议的话，这里只消费挂起、不写：普通框停在刚载入的持久状态上即可。
-                    editorInputPolicy.captureOriginal(rimeEngine.isAsciiMode(), rimeEngine.getCurrentSchema())
+                    // #648 冷启动第一个框就带建议语言时，进框前的真实状态（保存的方案与其语言）此刻才拿得到，
+                    // 离开这个框时按它恢复。就绪前焦点挪去了普通框、或宿主摘掉了建议的话，补记只消费挂起、
+                    // 不写：普通框停在刚载入的持久状态上即可。
+                    // 补记要夹在恢复流程中间：引擎刚切完方案还停在 native 默认值，先载入持久选项再记，
+                    // 记完才把建议的会话盖上（Codex 评审 P2）——顺序收在
+                    // [captureOriginalAfterRestoringPersistedOptions]，拆开的两半见
+                    // [ImeSessionController.restorePersistedSchemaOptions] 与 [ImeSessionController.applySessionAsciiOverride]。
                     // onStartInput 在部署进行中会跳过 schema 切换与选项恢复，
                     // 部署完成后这里补齐 UI 状态，保证键盘可用
-                    withContext(Dispatchers.IO) { sessionController.restorePersistedSchemaOptions() }
+                    withContext(Dispatchers.IO) {
+                        captureOriginalAfterRestoringPersistedOptions(editorInputPolicy,
+                            { sessionController.restorePersistedSchemaOptions(applySessionOverride = false) },
+                            rimeEngine::isAsciiMode, rimeEngine::getCurrentSchema,
+                            sessionController::applySessionAsciiOverride)
+                    }
                     val ascii = editorInputPolicy.engineAsciiOverride() ?: rimeEngine.isAsciiMode()
                     uiState.value = uiState.value.copy(isAsciiMode = ascii)
                     // 持久状态此刻载入完毕、同步进 uiState：此后进框 begin() 才把 uiState 当真实的
