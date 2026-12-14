@@ -29,12 +29,14 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
             val policy = service.editorInputPolicy
             // #648 建议的语言：进框带上的方案可能已被关掉（语言还开着、方案关了），不在引擎里就不当数重挑，
             // 免得引擎拒绝后整个准备停摆；冷启动方案表还没读好、只有语言时也在下面补齐具体方案。
+            // 手写板不是引擎方案、永远不在列表里，不算「被关掉」：建议带的照旧带上（advisedSchemaOverride
+            // 手写豁免），模型没下载在下面手写那段自己兜底——拦掉会落到键盘方案把板子撤了（Codex 评审 P2）。
             // 建议只读一次快照用到底：挑方案要读偏好，期间可能又进新输入框、begin 换上它的建议，
             // 几处各读各的会把新框的建议算到旧框头上；作废也只作废快照这份，见 [EditorSessionInputPolicy.ignoreHint]。
             // 建议和它带的方案成对读：begin() 换框时两者一起换，分两处各读各的会把旧框带上的方案
             // 配到新框的建议上，重挑就挑错了（begin/ignoreHint 都持同一把锁，快照读也进锁）。
             val (hint, hintedSchema) = policy.hintAndSchema()
-            val advised = EditorHintLocales.advisedSchemaOverride(hintedSchema, hint, available)
+            val advised = EditorHintLocales.advisedSchemaOverride(hintedSchema, hint, available, ::isHandwritingSchema)
             val hinted = hintSchema(hint, available)
             // #648 建议的语言一个可用方案都挑不出来（语言开着、方案全关了）：兑现不了就当作没建议，
             // 不算会话域、不强关英文，照普通文本框准备；英文建议靠 ascii_mode 就能兑现，不在此列。
@@ -132,13 +134,15 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
      * #648 建议语言的方案：进框时方案表已读好就在 [EditorHintLocales.resolve] 里带上（schemaOverride）；
      * 冷启动方案表还是空的、只有语言时在这里解析，选法和语言键一样：该语言选过的方案优先，再引擎里有的。
      * 选过的方案被关掉时由 [EditorHintLocales.advisedSchemaOverride] 拦下，这里重新选；挑时只用
-     * 引擎还认的条目（方案表可能落后于引擎），见 [EditorHintLocales.hintedSchema]。
+     * 引擎还认的条目（方案表可能落后于引擎），见 [EditorHintLocales.hintedSchema]；该语言记住的
+     * 是手写板时照旧带上手写（手写不进引擎，详见同处说明）。
      */
     private fun hintSchema(hint: EditorHintLocales.Hint?, available: List<String>): String? {
         val language = hint?.language ?: return null
         if (language == InputLanguage.ENGLISH) return null
         return EditorHintLocales.hintedSchema(language, InputModes.available(service.uiState.value.schemas),
-            InputModes.selectedProfiles(service)[language], service.rimeEngine.getCurrentSchema(), available)
+            InputModes.selectedProfiles(service)[language], service.rimeEngine.getCurrentSchema(), available,
+            ::isHandwritingSchema)
     }
 
     /**

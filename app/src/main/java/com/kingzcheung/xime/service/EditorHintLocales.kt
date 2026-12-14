@@ -45,20 +45,30 @@ internal object EditorHintLocales {
      * 进框带上的方案（[Hint.schemaId]，取自「该语言选过的方案」，可能后来被关掉、语言还开着）：
      * 只有还在引擎里才当数；用户在这个框里自己换的方案（[override] 不是建议带的那只，来自现行菜单）
      * 照旧信。返回 null 时 [EditorInputPreparation] 对该语言重新挑一个可用的，别让引擎拒绝后整个准备停摆。
+     * 手写板（[handwriting] 认定的条目）例外：它不是 Rime 方案、永远不在引擎列表里，「还在引擎里」
+     * 这条核对天然把它拦掉，而建议带的手写就是用户记住的板子——拦掉会经 hintedSchema 落到
+     * 键盘方案、把开着的手写板撤了（Codex 评审 P2）；它不进引擎、没有引擎拒绝一说，可用性
+     * （模型文件）由 [EditorInputPreparation] 自己查、缺了自己兜底。
      */
-    internal fun advisedSchemaOverride(override: String?, hint: Hint?, available: List<String>): String? =
-        override?.takeIf { schema -> hint?.schemaId != schema || schema in available }
+    internal fun advisedSchemaOverride(override: String?, hint: Hint?, available: List<String>,
+        handwriting: (String) -> Boolean): String? =
+        override?.takeIf { schema -> hint?.schemaId != schema || schema in available || handwriting(schema) }
 
     /**
      * 冷启动只有语言、方案表未就绪时补齐的具体方案（[resolve] 没带上方案的那些建议）：选法和语言键
      * 一样，该语言选过的方案优先，再引擎里有的。只挑引擎还认的条目——方案表（uiState.schemas）可能
      * 落后于引擎（initRimeEngine 异步刷新列表、本框的准备先排上），刚关掉的方案还留在表里时照旧挑，
      * 会把 [advisedSchemaOverride] 拦下的那只又挑回来，引擎拒绝、整个准备停摆（Codex 评审 P2）。
-     * 英文不在这里挑：建议英文是 ascii 直接输入，不换 Rime 方案。
+     * 该语言记住的手写板（[handwriting] 认定的条目）照旧带上，不看方案表也不在引擎列表里挑：手写
+     * 不是 Rime 方案、不在表里，[InputProfileSelection.preferred] 又只挑键盘条目，不带上的话建议
+     * 只能落到键盘方案、把用户记住的板子撤了（Codex 评审 P2）；它不进引擎，没有「被引擎拒绝」一
+     * 说，可用性（模型文件）由 [EditorInputPreparation] 自己查。
+     * 英文不在这里挑：建议英文是 ascii 直接输入，不换 Rime 方案（这条直接英文的护栏不动）。
      */
     internal fun hintedSchema(language: InputLanguage, entries: List<SchemaInfo>, rememberedId: String?,
-        currentId: String?, available: List<String>): String? {
+        currentId: String?, available: List<String>, handwriting: (String) -> Boolean): String? {
         if (language == InputLanguage.ENGLISH) return null
+        rememberedId?.takeIf { id -> handwriting(id) && InputLanguage.forSchema(id) == language }?.let { return it }
         val engineEntries = entries.filter { it.schemaId in available }
         return InputProfileSelection.preferred(engineEntries, language, rememberedId, currentId)?.schemaId
             ?: available.firstOrNull { it != InputModes.ENGLISH && InputLanguage.forSchema(it) == language }
