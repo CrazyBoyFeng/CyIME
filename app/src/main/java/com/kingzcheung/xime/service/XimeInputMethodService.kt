@@ -6228,7 +6228,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             editorInputPolicy.field.scoped || EditorFieldPolicy.from(attribute).scoped ||
             // #648 宿主在打字中间换了建议语言（同一个框换题、换课）：不算同一个会话接着打，
             // 走完整流程把语言切过去；编码照重启输入的常规处理撤掉，不留在旧语言里。
-            hint != editorInputPolicy.hint ||
+            // 挑不出可用方案被作废过的建议不算换语言（作废后会话本就沿用当前语言）：
+            // 宿主重设文字把同一份建议带回来时照常续接，别把打了一半的拼音撤掉（Codex 评审 P2）。
+            !editorInputPolicy.carriesHint(hint) ||
             EditorInfoClassifier.isSecretEditor(attribute) || EditorInfoClassifier.isTerminalEditor(attribute) ||
             state.inputTarget.isInternal || state.isVoiceMode || voiceRecordingStarted) return false
         val selStart = attribute.initialSelStart

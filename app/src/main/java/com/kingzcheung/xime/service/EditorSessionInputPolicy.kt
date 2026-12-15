@@ -152,6 +152,11 @@ internal class EditorSessionInputPolicy {
     @Volatile private var keepsLanguage = false
     private var original: EditorSessionPresentation? = null
     private var editorIdentity: Triple<String?, Int, Int>? = null
+    /** #648 [ignoreHint] 作废建议时留下的那份（挑不出可用方案、语言还开着，会话当作没建议）：
+     *  同框重启把同一份建议带回来时语言实际没换，续接判断（[carriesHint]）不当「换了建议」
+     *  ——完整流程会把打了一半的编码撤掉。进新框（[begin] 完整路径）作废：这份记录只认
+     *  本会话，新会话的建议归它自己的作废记录管。 */
+    private var ignoredHint: EditorHintLocales.Hint? = null
 
     /** 本框自己定了语言（密码/网址等字段，或 #648 的建议语言）：会话期间不写全局方案。 */
     val scoped: Boolean get() = this.field.scoped || hint != null
@@ -174,7 +179,7 @@ internal class EditorSessionInputPolicy {
         val sameNavigationBar = next.kind == EditorFieldPolicy.Kind.SEARCH_OR_ADDRESS && field == next &&
             identity != null && !identity.first.isNullOrEmpty() && (restarting || identity.second > 0) &&
             editorIdentity?.first == identity.first && editorIdentity?.second == identity.second
-        if ((restarting && identity == editorIdentity && field == next && this.hint == hint) || sameNavigationBar) {
+        if ((restarting && identity == editorIdentity && field == next && carriesHint(hint)) || sameNavigationBar) {
             editorIdentity = identity
             return EditorSessionPresentation(asciiOverride ?: currentAscii, schemaOverride ?: currentSchema)
         }
@@ -190,6 +195,8 @@ internal class EditorSessionInputPolicy {
         editorIdentity = identity
         schemaOverride = hint?.schemaId
         this.hint = hint
+        // 新会话：上一份作废记录跟着旧会话作废，新会话这份建议要不要忽略由它自己的 [ignoreHint] 再记。
+        ignoredHint = null
         keepsLanguage = next.kind == EditorFieldPolicy.Kind.SEARCH_OR_ADDRESS ||
             next.kind == EditorFieldPolicy.Kind.ADDRESS && !addressEnglish
         // #648 冷启动带建议进的框：真实的进框前状态要等引擎就绪才有，现在记下的只是 uiState 默认值，不作数。
@@ -232,6 +239,17 @@ internal class EditorSessionInputPolicy {
     /** 建议和它带的方案成对读一次（[EditorInputPreparation] 的核对与挑方案用）：[begin] 换框时
      *  两个一起换，分两处各读各的会把旧框带上的方案配到新框的建议上，重挑就挑错了。 */
     @Synchronized fun hintAndSchema(): Pair<EditorHintLocales.Hint?, String?> = hint to schemaOverride
+
+    /**
+     * #648 这份建议是不是现在会话那一份、语言没被它换过：还挂在会话上的（[hint]）算；刚被
+     * [ignoreHint] 作废的（挑不出可用方案、语言还开着，会话当作没建议沿用当前语言）也算——
+     * 宿主打字中间重设同一个框（setText）把同一份建议带回来时，语言实际没动，
+     * [XimeInputMethodService.resumeCompositionAfterRestart] 靠它续接编码、[begin] 靠它不把
+     * 作废过的建议重新装上（续接路径不排引擎准备，装上就没人再作废，用户在框里手动切的
+     * 语言会被它顶掉）（Codex 评审 P2）。换了建议、或会话上还挂着建议而宿主摘了它，不算。
+     */
+    @Synchronized fun carriesHint(candidate: EditorHintLocales.Hint?): Boolean =
+        candidate == hint || candidate != null && candidate == ignoredHint
 
     /**
      * #648 [EditorInputPreparation] 挑方案的手写护栏用的：[hint] 是 schedule 读的那份建议快照，
@@ -291,6 +309,9 @@ internal class EditorSessionInputPolicy {
      */
     @Synchronized fun ignoreHint(owned: EditorHintLocales.Hint?) {
         if (hint !== owned) return
+        // 作废的建议留下身份：同框重启把同一份带回来时不算换语言，续接判断（[carriesHint]）
+        // 还认它，宿主重设文字别把打了一半的编码撤掉（Codex 评审 P2）。
+        ignoredHint = owned
         hint = null
         schemaOverride = null
         asciiOverride = null
