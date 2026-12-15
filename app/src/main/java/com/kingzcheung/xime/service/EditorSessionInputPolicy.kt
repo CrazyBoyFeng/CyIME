@@ -141,7 +141,7 @@ internal class EditorSessionInputPolicy {
     /** #648 冷启动带建议进的框挂起的「进框前状态」：还等着引擎就绪补记时为真（[begin] 的 engineReady 参数）。
      *  引擎就绪前换框、宿主摘掉建议都不清它，直到 [captureOriginal] 补记或 [ignoreHint] 作废；
      *  这轮挂起已被 [captureOriginal] 收尾过（[settledOriginal] 已记）就不再重新挂起——第二次补记不会来
-     *  （Codex 评审 P2）。 */
+     *  （Codex 评审 P2）；引擎重跑新一轮恢复时建议框还开着则由 [restartPersistedStateRestore] 重挂。 */
     private var originalPending = false
     /** #648 [captureOriginal] 补记收尾时引擎刚载入的持久会话（保存的方案与其语言）：补记已收尾、
      *  就绪线还没发布的恢复窗口里换进带建议的框，真实的进框前状态不重新挂起等第二次补记（那次
@@ -244,7 +244,8 @@ internal class EditorSessionInputPolicy {
 
     /**
      * #648 冷启动挂起的「进框前状态」在引擎就绪后补记：此刻引擎刚载入的持久状态（保存的方案与其语言）
-     * 才是进框前该有的样子。只在还挂着时写一次；须在持久选项载入引擎之后、当前框建议的会话
+     * 才是进框前该有的样子。只在还挂着时写一次（引擎重跑新一轮恢复时 [restartPersistedStateRestore]
+     * 会重挂，那一轮再记一次新载入的）；须在持久选项载入引擎之后、当前框建议的会话
      * （ascii override）应用进引擎之前调用（顺序收在 [captureOriginalAfterRestoringPersistedOptions]）：
      * 载入前引擎还停在刚切完方案的 native 默认值，盖完建议记录的又是建议自己的会话，都不是
      * 进框前的样子（Codex 评审 P2）。
@@ -265,10 +266,16 @@ internal class EditorSessionInputPolicy {
      * 引擎重启一轮持久状态重载（导出、恢复备份后 XimeInputMethodService.initRimeEngine 重跑）：
      * 上一轮补记的兜底值作废，重载完成前按未就绪对待，带建议的框重新走挂起补记，等这一轮
      * 恢复时 [captureOriginal] 记新载入的持久会话，不沿用上一轮恢复完的旧基线。
+     * 还开着的建议会话自己也得重挂：上一轮补记收尾时挂起标记已被消费掉，只作废兜底值的话
+     * 这一轮 [captureOriginal] 被 if (!originalPending) return 空跑，original 停在重载前的
+     * 旧值上，离开建议框就按旧值还原，新载入的持久会话没顶上（Codex 评审 P2）。
+     * 窗口里才换进的框由 [begin] 自己挂起，不在这里管；不带建议的普通框、密码框不重挂，
+     * 它们的进框前状态是进框时记下的真实值，没有补记一说。
      * 服务在把 persistedStateRestored 清零处一并调用。
      */
     @Synchronized fun restartPersistedStateRestore() {
         settledOriginal = null
+        if (hint != null) originalPending = true
     }
 
     /**
