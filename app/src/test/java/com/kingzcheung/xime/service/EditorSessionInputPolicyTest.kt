@@ -739,4 +739,41 @@ class EditorSessionInputPolicyTest {
         assertEquals("reloaded-layout", left.currentSchemaId)
         assertEquals(false, session.engineAsciiOverride())
     }
+
+    /** #648 评审跟进：挑不出可用方案被作废的建议，宿主重设同一个框时原样回来——语言实际
+     *  没换，begin 走同框续接的短路，作废过的建议不重新装上：续接路径不排引擎准备，装上
+     *  没人再作废它，用户在框里手动切的语言会被顶掉（Codex 评审 P2：Preserve composition
+     *  after ignoring an unavailable hint）。 */
+    @Test fun anIgnoredHintDoesNotHijackItsSameFieldRestartAsALanguageChange() {
+        val session = EditorSessionInputPolicy()
+        val ignored = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, "japanese")
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", hint = ignored)
+        // 该语言挑不出可用方案：建议作废，会话回到普通文本框，语言沿用当前、随用户切。
+        session.ignoreHint(ignored)
+        assertNull(session.hint)
+        assertFalse(session.scoped)
+        // 用户在框里手动把全局语言切成英文（普通会话的语言切换不走会话 override，uiState 即真值）。
+        // 宿主打字中间重设同一个框（文字一变就 setText），还是那份被作废的建议：不算换语言，照常续接。
+        val resumed = session.begin(editor(InputType.TYPE_CLASS_TEXT), true, true, "english", hint = ignored)
+        assertTrue(resumed.isAsciiMode)
+        assertEquals("english", resumed.currentSchemaId)
+        assertNull(session.hint)
+        assertFalse(session.scoped)
+        assertNull(session.asciiOverride)
+    }
+
+    /** #648 换了建议才走完整流程：作废过日语建议的框里宿主把题换成韩语，同框重启要切
+     *  语言、不续接（fab34fd 的原意），别让作废记录把换建议也当成没换。 */
+    @Test fun aDifferentHintOnTheSameFieldStillStartsANewSession() {
+        val session = EditorSessionInputPolicy()
+        val ignored = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null)
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", hint = ignored)
+        session.ignoreHint(ignored)
+        val switched = session.begin(editor(InputType.TYPE_CLASS_TEXT), true, false, "chinese",
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.KOREAN, "korean"))
+        assertTrue(session.scoped)
+        assertFalse(switched.isAsciiMode)
+        assertEquals("korean", switched.currentSchemaId)
+        assertEquals("korean", session.schemaOverride)
+    }
 }
