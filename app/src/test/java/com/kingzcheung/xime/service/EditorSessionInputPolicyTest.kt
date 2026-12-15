@@ -720,4 +720,23 @@ class EditorSessionInputPolicyTest {
         assertEquals("reloaded-layout", left.currentSchemaId)
         assertEquals(false, session.engineAsciiOverride())
     }
+
+    /** #648 评审跟进：引擎重载持久状态时建议框还开着、期间没有再进框——上一轮补记已把
+     *  挂起标记消费掉，得在 [EditorSessionInputPolicy.restartPersistedStateRestore] 里重挂，
+     *  这一轮补记把新载入的持久会话顶进还开着的建议会话，离开按新载入的会话还原，
+     *  不沿着重载前的旧值。 */
+    @Test fun persistedReloadWhileTheHintedFieldStaysActiveRearmsTheConsumedCapture() {
+        val session = EditorSessionInputPolicy()
+        session.begin(editor(InputType.TYPE_CLASS_TEXT), false, false, "", engineReady = false,
+            hint = EditorHintLocales.Hint(com.kingzcheung.xime.settings.InputLanguage.JAPANESE, null))
+        session.captureOriginal(true, "saved-layout")
+        // 引擎重启一轮重载（建议框还开着、没再进框）：挂起标记上一轮已消费，重新挂上。
+        session.restartPersistedStateRestore()
+        // 这一轮恢复的补记直接跑，不再被 if (!originalPending) return 空跑。
+        session.captureOriginal(false, "reloaded-layout")
+        val left = session.begin(editor(InputType.TYPE_CLASS_TEXT, 2), false, false, "japanese", engineReady = true)
+        assertFalse(left.isAsciiMode)
+        assertEquals("reloaded-layout", left.currentSchemaId)
+        assertEquals(false, session.engineAsciiOverride())
+    }
 }
